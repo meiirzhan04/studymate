@@ -17,6 +17,7 @@ export function notifMeta(type) {
     case 'support_reply':        return { icon: <Icons.Mail size={16} />, tone: 'accent' }
     case 'missed_deadline':      return { icon: <Icons.Clock size={16} />, tone: 'danger' }
     case 'goal':                 return { icon: <Icons.Award size={16} />, tone: 'accent' }
+    case 'risk_alert':           return { icon: <Icons.Shield size={16} />, tone: 'danger' }
     default:                     return { icon: <Icons.Bell size={16} />, tone: 'accent' }
   }
 }
@@ -79,11 +80,12 @@ export function NotificationsDropdown({ token, unread, onUnreadChange, onSelectT
     }
   }, [isOpen])
 
+  // The server returns the real unread count after each change, so the bell and the inbox never drift apart
   const markRead = async id => {
     try {
-      await api(`/api/student/notifications/${id}/read`, token, { method: 'POST' })
+      const res = await api(`/api/student/notifications/${id}/read`, token, { method: 'POST' })
       setNotifs(prev => (prev || []).map(n => n.id === id ? { ...n, read: true } : n))
-      onUnreadChange(prev => Math.max(0, prev - 1))
+      if (typeof res.unread_count === 'number') onUnreadChange(res.unread_count)
     } catch (err) {
       console.warn('Mark read error:', err)
     }
@@ -91,12 +93,14 @@ export function NotificationsDropdown({ token, unread, onUnreadChange, onSelectT
 
   const markAllRead = async () => {
     if (!notifs) return
-    const unreadItems = notifs.filter(n => !n.read)
-    if (!unreadItems.length) return
+    const ids = notifs.filter(n => !n.read).map(n => n.id)
+    if (!ids.length) return
     try {
-      await Promise.all(unreadItems.map(n => api(`/api/student/notifications/${n.id}/read`, token, { method: 'POST' })))
+      const res = await api('/api/student/notifications/bulk', token, {
+        method: 'POST', body: JSON.stringify({ ids, action: 'read' }),
+      })
       setNotifs(prev => (prev || []).map(n => ({ ...n, read: true })))
-      onUnreadChange(0)
+      if (typeof res.unread_count === 'number') onUnreadChange(res.unread_count)
     } catch (err) {
       console.warn('Mark all read error:', err)
     }

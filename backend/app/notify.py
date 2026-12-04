@@ -24,13 +24,6 @@ def configured() -> bool:
     return bool(os.getenv("RESEND_API_KEY"))
 
 
-def threshold() -> float:
-    try:
-        return float(os.getenv("RISK_ALERT_THRESHOLD", "0.5"))
-    except ValueError:
-        return 0.5
-
-
 def _within_daily_limit() -> bool:
     today = time.strftime("%Y-%m-%d", time.gmtime())
     with _lock:
@@ -65,25 +58,20 @@ def send_resend(to_email: str, subject: str, text: str, html_body: str | None = 
     return False, f"Resend error {resp.status_code}: {resp.text[:150]}"
 
 
-def risk_email(name: str, result: dict, alerts: list[dict], for_curator: bool = False) -> tuple[str, str, str]:
-    """(subject, text, html) for a high-risk alert."""
+def risk_email(name: str, result: dict, warnings: list[dict], for_curator: bool = False) -> tuple[str, str, str]:
+    """(subject, text, html) listing the factual warnings (attendance, grades, goals, deadlines)."""
     who = name or "the student"
-    pct = result["risk_percent"]
-    reasons = [r["text"] for r in result["reasons"]]
-    notable = [a for a in alerts if a["severity"] in ("critical", "high")][:3]
-    subject = f"StudyMate: {who} is at {pct}% academic risk" if for_curator else f"StudyMate: your academic risk is {pct}%"
-    intro = (f"{who} may need academic support. The risk model predicts {pct}% risk."
-             if for_curator else f"Hi {who}, StudyMate predicts a {pct}% academic risk for you.")
-    lines = [intro, "", "Main reasons:"] + [f"- {t}" for t in reasons]
-    if notable:
-        lines += ["", "Alerts:"] + [f"- {a['title']}: {a['detail']}" for a in notable]
+    count = len(warnings)
+    subject = (f"StudyMate: {who} has {count} academic warning{'s' if count != 1 else ''}" if for_curator
+               else f"StudyMate: {count} academic warning{'s' if count != 1 else ''} for you")
+    intro = (f"{who} has academic warnings that may need support."
+             if for_curator else f"Hi {who}, StudyMate found academic warnings that need your attention.")
+    lines = [intro, "", "Warnings:"] + [f"- {w['title']}: {w['detail']}" for w in warnings[:6]]
     lines += ["", f"Predicted GPA: {result['predicted_gpa']:.1f}.",
-              "Open the Monitoring tab in StudyMate to see how many classes you can safely skip." if not for_curator
+              "Open Academic Risk in StudyMate for details." if not for_curator
               else "Please reach out to the student to plan support."]
     text = "\n".join(lines)
-    items = "".join(f"<li>{html.escape(t)}</li>" for t in reasons)
-    alert_items = "".join(f"<li><b>{html.escape(a['title'])}</b>: {html.escape(a['detail'])}</li>" for a in notable)
-    body = (f"<p>{html.escape(intro)}</p><p><b>Main reasons</b></p><ul>{items}</ul>"
-            + (f"<p><b>Alerts</b></p><ul>{alert_items}</ul>" if alert_items else "")
+    alert_items = "".join(f"<li><b>{html.escape(w['title'])}</b>: {html.escape(w['detail'])}</li>" for w in warnings[:6])
+    body = (f"<p>{html.escape(intro)}</p><p><b>Warnings</b></p><ul>{alert_items}</ul>"
             + f"<p>Predicted GPA: <b>{result['predicted_gpa']:.1f}</b></p>")
     return subject, text, body

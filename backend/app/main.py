@@ -236,6 +236,39 @@ def resolve_semester(sem: str) -> str:
     return aliases.get(sem, sem)
 
 
+def semester_key(year: int, term: int) -> str:
+    """SDU terms: term 1 is the spring term of the year, term 2 the fall term."""
+    return f"{'spring' if int(term) == 1 else 'fall'}-{int(year)}"
+
+
+def current_semester_from_rows(rows: list | None) -> Optional[str]:
+    """The newest SDU term that the synced rows carry (each attendance and grade row has its own year and term)."""
+    indexes = []
+    for row in rows or []:
+        if isinstance(row, dict) and row.get("year") is not None and row.get("term") is not None:
+            try:
+                indexes.append(int(row["year"]) * 2 + int(row["term"]) - 1)
+            except (TypeError, ValueError):
+                continue
+    if not indexes:
+        return None
+    index = max(indexes)
+    return semester_key(index // 2, index % 2 + 1)
+
+
+def current_semester(user_id: str) -> Optional[str]:
+    """The term the last SDU sync showed as current. None when a real student has not synced yet (empty state).
+
+    Demo connections have no real sync, so their term is read from the same kind of SDU rows the demo serves."""
+    snapshot = repo.get_snapshot(user_id, "current_term")
+    if snapshot is not None:
+        return snapshot.get("semester")
+    conn = repo.get_sdu_connection(user_id)
+    if conn and sdu_mock.is_demo_connection(conn):
+        return current_semester_from_rows((sdu_mock.attendance(0) or {}).get("attendance"))
+    return None
+
+
 def student_courses(student_id: str, semester: str) -> list[dict]:
     resolved = resolve_semester(semester)
     result = []
@@ -854,14 +887,18 @@ def sdu_demo_connect(user: Annotated[Optional[User], Depends(optional_current_us
         scope=sdu_mock.DEMO_SCOPE
     )
 
+    demo_grades, demo_attendance = sdu_mock.grades().get("grades"), sdu_mock.attendance().get("attendance")
+    demo_semester = current_semester_from_rows([*(demo_attendance or []), *(demo_grades or [])])
     repo.sync_sdu_student_data(
         db_user["id"],
         profile=sdu_mock.profile(),
         schedule=sdu_mock.schedule().get("schedule"),
-        grades=sdu_mock.grades().get("grades"),
-        attendance=sdu_mock.attendance().get("attendance"),
+        grades=demo_grades,
+        attendance=demo_attendance,
         deadlines=deadlines_mod.normalize(sdu_mock.deadlines())[0],
+        semester=demo_semester,
     )
+    repo.save_snapshot(db_user["id"], "current_term", {"semester": demo_semester})
 
     return {
         "ok": True,
@@ -1400,14 +1437,18 @@ async def sdu_sync(user: Annotated[User, Depends(current_user)], auto: bool = Qu
         return {"ok": True, "connected": True, "synced": False, "skipped": True, "updated_at": conn.get("updated_at")}
 
     if sdu_mock.is_demo_connection(conn):
+        demo_grades, demo_attendance = sdu_mock.grades().get("grades"), sdu_mock.attendance().get("attendance")
+        demo_semester = current_semester_from_rows([*(demo_attendance or []), *(demo_grades or [])])
         res = repo.sync_sdu_student_data(
             user.id,
             profile=sdu_mock.profile(),
             schedule=sdu_mock.schedule().get("schedule"),
-            grades=sdu_mock.grades().get("grades"),
-            attendance=sdu_mock.attendance().get("attendance"),
+            grades=demo_grades,
+            attendance=demo_attendance,
             deadlines=deadlines_mod.normalize(sdu_mock.deadlines())[0],
+            semester=demo_semester,
         )
+        repo.save_snapshot(user.id, "current_term", {"semester": demo_semester})
         repo.save_snapshot(user.id, "synced", {})
         refresh_goal_alerts(user)
         monitoring_after_sync(user, sdu_mock.attendance().get("attendance"))
@@ -1440,17 +1481,26 @@ async def sdu_sync(user: Annotated[User, Depends(current_user)], auto: bool = Qu
     _, grades_data = await sdu_client.fetch_sdu_data("grades", access_token, params=active_term_params)
 
     deadline_items, deadlines_ok, _ = await fetch_deadlines(conn, user.student_id, user.id)
+    grade_rows = grades_data.get("grades") if isinstance(grades_data, dict) else None
+    attendance_rows = att_data.get("attendance") if isinstance(att_data, dict) else None
+    # The current semester comes from the synced SDU rows themselves, never from a constant
+    semester = current_semester_from_rows([*(attendance_rows or []), *(grade_rows or [])])
     res = repo.sync_sdu_student_data(
         user.id,
         profile=profile_data if isinstance(profile_data, dict) else {},
         schedule=schedule_items or None,
-        grades=grades_data.get("grades") if isinstance(grades_data, dict) else None,
-        attendance=att_data.get("attendance") if isinstance(att_data, dict) else None,
+        grades=grade_rows,
+        attendance=attendance_rows,
         deadlines=deadline_items if deadlines_ok else None,
         transcript=extract_transcript(trans_data),
         active_term=ACTIVE_TERM,
         replace_local_grades=True,
+        semester=semester,
     )
+    repo.save_snapshot(user.id, "current_term", {"semester": semester})
+    if deadlines_ok:
+        # Upcoming items are kept so the e-mail alerts can name a deadline that is close
+        repo.save_snapshot(user.id, "upcoming_deadlines", {"items": deadlines_mod.upcoming(deadline_items, 7)})
     repo.save_snapshot(user.id, "synced", {})
     refresh_goal_alerts(user)
     monitoring_after_sync(user, att_data.get("attendance") if isinstance(att_data, dict) else None)
@@ -2021,7 +2071,9 @@ def refresh_goal_alerts(user: User) -> None:
     try:
         record_progress(user)
         if repo.get_goal(user.id):
-            goals_payload(user, (repo.get_goal(user.id) or {}).get("semester") or "spring-2026")
+            semester = current_semester(user.id)
+            if semester:
+                goals_payload(user, semester)
     except Exception:   # summaries and goal checks must never fail the sync itself
         logging.getLogger(__name__).exception("Progress update after sync failed")
 
@@ -2116,15 +2168,24 @@ def goals_payload(user: User, semester: str, ctx: Optional[dict] = None) -> dict
 
 
 @app.get("/api/student/goals")
-def get_goals(user: Annotated[User, Depends(require_role("student"))], semester: str = Query("spring-2026")):
-    """US-18/19: saved targets, what is still reachable, and how far along the student is."""
+def get_goals(user: Annotated[User, Depends(require_role("student"))], semester: Optional[str] = Query(None)):
+    """US-18/19: saved targets, what is still reachable, and how far along the student is.
+
+    Defaults to the current term from the last SDU sync; with no synced term the answer is empty, not last year's."""
+    semester = semester or current_semester(user.id)
+    if not semester:
+        return {"semester": None, "goal": None, "progress": None,
+                "tracking": {"courses": [], "gpa": None, "attendance": None, "alerts": []}}
     return goals_payload(user, semester)
 
 
 @app.get("/api/student/goals/plan")
 def plan_gpa_goal(user: Annotated[User, Depends(require_role("student"))],
-                  target_gpa: float = Query(ge=1.0, le=4.0), semester: str = Query("spring-2026")):
+                  target_gpa: float = Query(ge=1.0, le=4.0), semester: Optional[str] = Query(None)):
     """Suggested grade per course for a GPA target the student is typing; nothing is saved."""
+    semester = semester or current_semester(user.id)
+    if not semester:
+        raise HTTPException(status_code=409, detail="Sync your SDU account first: the current semester is not known yet.")
     ctx = goal_context(user, semester)
     return goals_mod.plan_grades(target_gpa, GPA_GOAL_BASIS, gpa_plan_courses(ctx), ctx["past"])
 
@@ -2147,7 +2208,10 @@ def validate_goal_targets(req: GoalRequest, ctx: dict, basis: str) -> dict:
 
 @app.put("/api/student/goals")
 def save_goals(req: GoalRequest, user: Annotated[User, Depends(require_role("student"))],
-               semester: str = Query("spring-2026")):
+               semester: Optional[str] = Query(None)):
+    semester = semester or current_semester(user.id)
+    if not semester:
+        raise HTTPException(status_code=409, detail="Sync your SDU account first: the current semester is not known yet.")
     ctx = goal_context(user, semester)
     known = {c["code"] for c in ctx["courses"]}
     unknown = sorted(set(req.course_targets) - known)
@@ -2475,10 +2539,62 @@ def get_notifications(user: Annotated[User, Depends(require_role("student"))]):
     return {"items": notifs, "unread_count": unread_count}
 
 
+def _notification_state(student_id: str) -> dict:
+    """Unread count after a change, so every open view can show the same number."""
+    return {"unread_count": repo.unread_notification_count(student_id)}
+
+
 @app.post("/api/student/notifications/{id}/read")
 def read_notification(id: int, user: Annotated[User, Depends(require_role("student"))]):
     repo.mark_notification_read(id, user.student_id)
-    return {"ok": True}
+    return {"ok": True, **_notification_state(user.student_id)}
+
+
+@app.post("/api/student/notifications/{id}/unread")
+def unread_notification(id: int, user: Annotated[User, Depends(require_role("student"))]):
+    repo.set_notifications_read(user.student_id, [id], False)
+    return {"ok": True, **_notification_state(user.student_id)}
+
+
+@app.delete("/api/student/notifications/{id}")
+def delete_notification(id: int, user: Annotated[User, Depends(require_role("student"))]):
+    removed = repo.delete_notifications(user.student_id, [id])
+    return {"ok": True, "deleted": removed, **_notification_state(user.student_id)}
+
+
+class NotificationBulkRequest(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+    action: Literal["read", "unread", "delete"]
+
+
+@app.post("/api/student/notifications/bulk")
+def bulk_notifications(req: NotificationBulkRequest, user: Annotated[User, Depends(require_role("student"))]):
+    ids = sorted(set(req.ids))
+    if req.action == "delete":
+        changed = repo.delete_notifications(user.student_id, ids)
+    else:
+        changed = repo.set_notifications_read(user.student_id, ids, req.action == "read")
+    return {"ok": True, "action": req.action, "changed": changed, **_notification_state(user.student_id)}
+
+
+class NotificationPreferencesRequest(BaseModel):
+    attendance: Optional[bool] = None
+    grades: Optional[bool] = None
+    deadlines: Optional[bool] = None
+    goals: Optional[bool] = None
+    email: Optional[bool] = None
+
+
+@app.get("/api/student/notification-preferences")
+def get_notification_preferences(user: Annotated[User, Depends(require_role("student"))]):
+    return repo.get_notification_preferences(user.student_id)
+
+
+@app.put("/api/student/notification-preferences")
+def save_notification_preferences(req: NotificationPreferencesRequest,
+                                  user: Annotated[User, Depends(require_role("student"))]):
+    changes = {key: value for key, value in req.model_dump().items() if value is not None}
+    return repo.save_notification_preferences(user.student_id, changes)
 
 
 @app.get("/api/teacher/students")
@@ -2541,7 +2657,8 @@ app.include_router(admin.create_admin_router(repo, sign, sdu_client.SDU_ORIGIN, 
 # ─── Monitoring tab, risk model and e-mail alerts (see monitoring_api.py) ────────────────────────
 def monitoring_grades(student_id: str, user_id: str) -> dict:
     """Current course scores, names and the score trend (points per term) for the risk model."""
-    courses = student_courses(student_id, "spring-2026")
+    semester = current_semester(user_id)
+    courses = student_courses(student_id, semester) if semester else []
     names = {c["code"]: c["course"] for c in courses}
     by_term: dict[int, list[float]] = {}
     for c in (repo.get_snapshot(user_id, "transcript") or {}).get("courses") or []:
@@ -2559,7 +2676,8 @@ def monitoring_grades(student_id: str, user_id: str) -> dict:
     graded = [c for c in courses if c["score"] is not None]
     credits = sum(c["credits"] for c in graded)
     gpa = sum(grade_point(c["score"]) * c["credits"] for c in graded) / credits if credits else None
-    return {"scores": [c["score"] for c in graded], "names": names, "trend": trend, "gpa": gpa}
+    return {"scores": [c["score"] for c in graded], "names": names, "trend": trend, "gpa": gpa, "semester": semester,
+            "courses": [{"code": c["code"], "name": c["course"], "score": c["score"]} for c in graded]}
 
 
 def monitoring_user_for_student(student_id: str) -> Optional[dict]:

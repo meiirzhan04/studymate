@@ -234,6 +234,7 @@ def test_transcript_current_term_only_while_in_progress():
 def test_goals_show_ungraded_sdu_courses_and_cumulative_gpa():
     from app.main import repo, ACTIVE_TERM
     u = repo.create_user("IP Student", f"5{secrets.randbelow(10**8):08d}", "password123")
+    repo.save_snapshot(u["id"], "current_term", {"semester": "spring-2026"})   # what a sync records as the current term
     transcript = [
         {"semester": 1, "course_code": "CSS 105", "course_name": "Programming", "grade_percent": 96, "letter_grade": "A",
          "grade_point": 4.0, "ects": 6, "passed": True},

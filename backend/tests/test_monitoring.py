@@ -1,4 +1,5 @@
 """Monitoring tab: pending ("Not submitted") status, risk model, SHAP reasons, simulation, alerts, e-mail."""
+import math
 from datetime import date
 
 import pytest
@@ -143,9 +144,12 @@ def test_teacher_sees_risk_per_student_in_scope():
 
 def test_curator_email_roundtrip():
     tok = token()
-    assert client.put("/api/monitoring/curator", json={"email": "curator@sdu.edu.kz", "name": "Dr. Aidos"}, headers=auth(tok)).status_code == 200
+    # An advisor address is only saved with the student's explicit consent
+    assert client.put("/api/monitoring/curator", json={"email": "curator@sdu.edu.kz", "name": "Dr. Aidos"}, headers=auth(tok)).status_code == 422
+    assert client.put("/api/monitoring/curator", json={"email": "curator@sdu.edu.kz", "name": "Dr. Aidos", "consent": True},
+                      headers=auth(tok)).status_code == 200
     assert client.get("/api/monitoring/curator", headers=auth(tok)).json()["email"] == "curator@sdu.edu.kz"
-    assert client.put("/api/monitoring/curator", json={"email": "nope"}, headers=auth(tok)).status_code == 422
+    assert client.put("/api/monitoring/curator", json={"email": "nope", "consent": True}, headers=auth(tok)).status_code == 422
     client.delete("/api/monitoring/curator", headers=auth(tok))
     assert client.get("/api/monitoring/curator", headers=auth(tok)).json()["email"] is None
 
@@ -168,15 +172,16 @@ def test_high_risk_sends_email_to_student_and_curator_once(monkeypatch, no_real_
         db.execute("DELETE FROM risk_alert_log WHERE student_id = ?", (me["student_id"],))
     bad = [{**COURSES[0], "absent": 11, "pending": 3}]
     monkeypatch.setattr(monitoring_api, "student_inputs", lambda uid, sid: {
-        "courses": bad, "scores": [48], "trend": -4, "missed": 3, "has_data": True, "source": "test",
+        "courses": bad, "scores": [48], "graded": [{"code": "X1", "name": "Course X", "score": 48}], "trend": -4, "missed": 3, "has_data": True, "source": "test",
         "features": mon.build_features(bad, [48], -4, 3)})
     monitoring_store.set_curator(repo, me["student_id"], "curator@sdu.edu.kz")
+    repo.save_notification_preferences(me["student_id"], {"advisor_consent": True})
     first = monitoring_api.send_risk_alert(me["id"], me["student_id"], me["name"])
     again = monitoring_api.send_risk_alert(me["id"], me["student_id"], me["name"])
     if not use_resend:
         sent = [(address, subject) for _, address, subject in no_real_email]
     assert first["sent"] and "curator@sdu.edu.kz" in first["to"] and len(first["to"]) == 2
-    assert not again["sent"] and again["reason"] == "already alerted recently"      # no spam inside the cool-down
+    assert not again["sent"] and again["reason"] == "These warnings were already e-mailed recently."   # no spam inside the cool-down
     assert [s[0] for s in sent].count("curator@sdu.edu.kz") == 1
 
 
@@ -186,13 +191,42 @@ def test_low_risk_sends_nothing(monkeypatch):
     monkeypatch.setattr(notify, "send_resend", lambda *a, **k: (sent.append(a) or (True, "ok")))
     good = [{**COURSES[1], "absent": 0, "pending": 0}]
     monkeypatch.setattr(monitoring_api, "student_inputs", lambda uid, sid: {
-        "courses": good, "scores": [92], "trend": 2, "missed": 0, "has_data": True, "source": "test",
-        "features": mon.build_features(good, [92], 2, 0)})
+        "courses": good, "scores": [92], "graded": [{"code": "X1", "name": "Course X", "score": 92}],
+        "trend": 2, "missed": 0, "has_data": True, "source": "test", "features": mon.build_features(good, [92], 2, 0)})
     out = monitoring_api.send_risk_alert("u-student", "s1", "Student")
-    assert not out["sent"] and not sent
+    assert not out["sent"] and not sent and "No attendance, grade, goal or deadline warnings" in out["reason"]
 
-    monkeypatch.setattr(monitoring_api, "analyse", lambda inputs: {"result": {"risk": 0.5, "risk_percent": 50}})
-    assert not monitoring_api.send_risk_alert("u-student", "s1", "Student")["sent"] and not sent
+
+def test_warnings_are_facts_not_the_combined_risk_percentage(monkeypatch):
+    """A high combined risk alone sends nothing; a grade under the 50% benchmark does, whatever the risk is."""
+    from app.main import repo as main_repo
+    good = [{**COURSES[1], "absent": 0, "pending": 0}]
+    inputs = {"courses": good, "scores": [92], "graded": [{"code": "X1", "name": "Course X", "score": 92}], "trend": 2,
+              "missed": 0, "has_data": True, "source": "test", "features": mon.build_features(good, [92], 2, 0)}
+    high_risk = {"alerts": [], "result": {"risk": 0.95, "risk_percent": 95, "predicted_gpa": 2.1}}
+    prefs = {"attendance": True, "grades": True, "goals": True, "deadlines": True, "email": True, "advisor_consent": False}
+    assert monitoring_api.factual_triggers(main_repo, "u-none", inputs, high_risk["alerts"], prefs) == []
+    failing = {**inputs, "graded": [{"code": "X1", "name": "Course X", "score": 48}]}
+    triggers = monitoring_api.factual_triggers(main_repo, "u-none", failing, high_risk["alerts"], prefs)
+    assert [t["key"] for t in triggers] == ["grade:X1"] and "below 50%" in triggers[0]["title"]
+    assert monitoring_api.factual_triggers(main_repo, "u-none", failing, [], {**prefs, "grades": False}) == []   # preference respected
+
+
+def test_upcoming_deadline_is_a_warning_until_it_is_submitted(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.main import repo as main_repo
+    tok = client.post("/api/sdu/demo-connect", json={}).json()["access_token"]
+    me = client.get("/api/me", headers=auth(tok)).json()
+    soon = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
+    inputs = {"courses": [], "scores": [], "graded": [], "trend": None, "missed": 0, "has_data": True, "source": "test",
+              "features": {}}
+    prefs = {"attendance": True, "grades": True, "goals": True, "deadlines": True, "email": True, "advisor_consent": False}
+    main_repo.save_snapshot(me["id"], "upcoming_deadlines", {"items": [{"id": 1, "title": "Lab 3", "due_at": soon, "submitted": False}]})
+    found = monitoring_api.factual_triggers(main_repo, me["id"], inputs, [], prefs)
+    assert [t["title"] for t in found] == ["Deadline soon: Lab 3"]
+    main_repo.save_snapshot(me["id"], "upcoming_deadlines", {"items": [{"id": 1, "title": "Lab 3", "due_at": soon, "submitted": True}]})
+    assert monitoring_api.factual_triggers(main_repo, me["id"], inputs, [], prefs) == []
+    main_repo.save_snapshot(me["id"], "upcoming_deadlines", {"items": []})
 
 
 def test_resend_without_key_does_not_touch_the_network(monkeypatch):
@@ -213,6 +247,16 @@ def test_predicted_gpa_starts_from_the_real_gpa_and_only_adds_risk_effects():
     risky = mon.build_features([{**COURSES[1], "absent": 10, "pending": 3}], [90, 85], -9, 2, current_gpa=3.5)
     assert mon.score(risky)["predicted_gpa"] <= 3.5                                       # risks only pull it down, never above the real GPA
     assert mon.score(mon.build_features([COURSES[1]], [90, 85], 0, 0))["gpa_basis"] == "model"
+
+
+def test_absences_never_change_the_grade_based_gpa():
+    clean = mon.score(mon.build_features([{**COURSES[1], "absent": 0}], [90, 85], 0, 0, current_gpa=3.5))
+    fx_absent = math.ceil(COURSES[1]["hours"] * 0.3)                              # the absence count that reaches FX
+    missed = mon.score(mon.build_features([{**COURSES[1], "absent": fx_absent, "pending": 3}], [90, 85], 0, 0, current_gpa=3.5))
+    assert missed["predicted_gpa"] == clean["predicted_gpa"]                       # same grades, same GPA
+    assert missed["risk"] > clean["risk"]                                          # ...but the absence scenario raises risk
+    assert missed["attendance_scenario"]["fx_reached"] is True and missed["attendance_scenario"]["fx"] is True
+    assert clean["attendance_scenario"]["fx_reached"] is False and clean["attendance_scenario"]["extra_risk"] == 0
 
 
 def test_simulation_curve_never_improves_when_skipping_more():
@@ -312,12 +356,12 @@ ONE_COURSE = [{"code": "INF 451", "name": "Project management information system
 
 def test_skipping_classes_moves_risk_and_gpa_well_before_the_fx_limit():
     sim = mon.simulate(ONE_COURSE, [75], 0, 0, lectures=2, practices=1, course_code="INF 451", current_gpa=2.67)
-    assert sim["risk_change"] >= 10 and sim["gpa_change"] <= -0.1                    # 3 of 8 allowed hours: clearly visible
+    assert sim["risk_change"] >= 10 and sim["gpa_change"] == 0                      # 3 of 8 allowed hours: visible in risk, GPA is grade-based
     risks = [p["risk"] for p in sim["curve"]]
     gpas = [p["predicted_gpa"] for p in sim["curve"]]
     assert risks == sorted(risks) and gpas == sorted(gpas, reverse=True)
     assert risks[0] < 0.05 and risks[8] >= 0.8 and not sim["curve"][8]["fx"]            # 8 hours = the last allowed one
-    assert sim["curve"][9]["fx"] and risks[9] >= 0.9 and gpas[8] - gpas[9] >= 0.3       # the 9th hour is FX: a clear drop
+    assert sim["curve"][9]["fx"] and risks[9] >= 0.9 and gpas[8] == gpas[9]                # the 9th hour is FX: risk jumps, GPA stays grade-based
     assert len({round(r, 2) for r in risks[:8]}) == 8                                   # rises step by step, not flat then a jump
 
 
@@ -392,7 +436,7 @@ def test_one_missed_hour_costs_more_in_a_course_with_fewer_weekly_lessons():
     one, three = (mon.simulate(_course(h), [75], 0, 0, 1, 0, "X", current_gpa=2.67, max_hours=12) for h in (15, 45))
     assert one["course_cost"]["weekly_hours"] == 1.0 and three["course_cost"]["weekly_hours"] == 3.0
     assert one["course_cost"]["cost_per_hour_pct"] > 2 * three["course_cost"]["cost_per_hour_pct"]      # 25% against 8% of the allowance
-    assert one["risk_change"] >= 3 * three["risk_change"] and one["gpa_change"] < three["gpa_change"]    # 1 absence: 11% against 2% risk
+    assert one["risk_change"] >= 3 * three["risk_change"] and one["gpa_change"] == 0 == three["gpa_change"]   # 1 absence: 11% against 2% risk; GPA is grade-based
 
 
 def test_simulation_curve_length_follows_max_hours_and_names_fx_courses():
@@ -414,7 +458,7 @@ def test_absences_in_several_courses_add_up_but_the_worst_course_counts_most():
     three = [{**c, "absent": 6} for c in base]
     r1, r3 = (mon.score(mon.build_features(cs, [75], 0, 0, 2.8))["risk"] for cs in (one, three))
     assert r3 > r1 > mon.score(mon.build_features(base, [75], 0, 0, 2.8))["risk"]       # more courses = more risk
-    assert mon._pressure_effect([0.5, 0.5, 0.5])[0] < 3 * mon._pressure_effect([0.5])[0]   # ...but not three times as much
+    assert mon._pressure_effect([0.5, 0.5, 0.5]) < 3 * mon._pressure_effect([0.5])          # ...but not three times as much
 
 
 def test_a_missed_hour_in_any_course_moves_the_overall_risk_at_once():
@@ -422,4 +466,22 @@ def test_a_missed_hour_in_any_course_moves_the_overall_risk_at_once():
     other = {"code": "B", "name": "B", "hours": 45, "present": 20, "absent": 0, "permitted": 0, "pending": 0, "remaining": 25}
     sim = mon.simulate([worst, other], [75], 0, 0, 1, 0, "B", current_gpa=2.8, max_hours=5)
     assert sim["curve"][1]["risk"] > sim["curve"][0]["risk"]                              # the very first hour counts
-    assert sim["curve"][3]["predicted_gpa"] < sim["curve"][0]["predicted_gpa"]            # and the GPA follows within a few hours
+    assert sim["curve"][3]["risk"] > sim["curve"][0]["risk"]
+    assert all(p["predicted_gpa"] == sim["curve"][0]["predicted_gpa"] for p in sim["curve"])   # absences never lower the grade-based GPA
+
+
+def test_advisor_is_not_copied_without_consent(monkeypatch, no_real_email):
+    monkeypatch.setenv("ALERTS_ENABLED", "1")
+    tok = client.post("/api/sdu/demo-connect", json={}).json()["access_token"]
+    me = client.get("/api/me", headers=auth(tok)).json()
+    with repo.connect() as db:
+        db.execute("DELETE FROM risk_alert_log WHERE student_id = ?", (me["student_id"],))
+    bad = [{**COURSES[0], "absent": 11, "pending": 3}]
+    monkeypatch.setattr(monitoring_api, "student_inputs", lambda uid, sid: {
+        "courses": bad, "scores": [48], "graded": [{"code": "X1", "name": "Course X", "score": 48}], "trend": -4, "missed": 3, "has_data": True, "source": "test",
+        "features": mon.build_features(bad, [48], -4, 3)})
+    monitoring_store.set_curator(repo, me["student_id"], "advisor-no-consent@sdu.edu.kz")
+    repo.save_notification_preferences(me["student_id"], {"advisor_consent": False})
+    out = monitoring_api.send_risk_alert(me["id"], me["student_id"], me["name"])
+    assert "advisor-no-consent@sdu.edu.kz" not in out.get("to", [])
+    monitoring_store.delete_curator(repo, me["student_id"])

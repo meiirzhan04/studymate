@@ -90,6 +90,8 @@ class SimulateResponse(BaseModel):
 class CuratorRequest(BaseModel):
     email: str = Field(min_length=5, max_length=160, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     name: Optional[str] = Field(default=None, max_length=100)
+    # The student must tick this to copy the advisor on risk e-mails; saving an address alone is not consent
+    consent: bool = False
 
 
 # Wired once by build_router(); module-level so record_current_risk() (called after a sync) can reuse them
@@ -119,6 +121,7 @@ def student_inputs(user_id: str, student_id: str) -> dict:
     missed = max(repo.missing_assignments.get(student_id, 0), sum(n["type"] == "missed_deadline" for n in notes))
     features = mon.build_features(courses, grades["scores"], grades["trend"], missed, grades.get("gpa"))
     return {"courses": courses, "scores": grades["scores"], "trend": grades["trend"], "missed": missed, "gpa": grades.get("gpa"),
+            "graded": grades.get("courses") or [], "semester": grades.get("semester"),
             "features": features, "source": source if courses else "none", "has_data": bool(courses or grades["scores"])}
 
 
@@ -145,42 +148,105 @@ def record_current_risk(user) -> Optional[dict]:
     return analysis
 
 
+GRADE_BENCHMARK = 50              # academic benchmark: a current grade below this is a warning (same as the Grade Risk page)
+DEADLINE_WARNING_HOURS = 48       # an unsubmitted deadline this close is a warning
+
+
+def factual_triggers(repo, user_id: str, inputs: dict, alerts: list[dict], prefs: dict,
+                     now: Optional[datetime] = None) -> list[dict]:
+    """The warnings that justify an e-mail. Each one is a checkable fact, never the experimental combined risk %.
+
+    attendance: the absence limit is reached (FX) or close to it, from confirmed absences only (unmarked hours don't count)
+    grades:     a current course grade is below the 50% benchmark
+    goals:      a current course grade is below the student's own target for that course
+    deadlines:  an unsubmitted deadline is due within DEADLINE_WARNING_HOURS
+    Each category respects the student's notification preference."""
+    now = now or datetime.now(timezone.utc)
+    out: list[dict] = []
+    if prefs["attendance"]:
+        for a in alerts:
+            if a["type"] in ("fx", "close_to_limit"):
+                out.append({"key": f"attendance:{a['type']}:{a.get('course')}", "severity": "high" if a["type"] == "fx" else "medium",
+                            "title": a["title"], "detail": a["detail"]})
+    graded = inputs.get("graded") or []
+    if prefs["grades"]:
+        for c in graded:
+            if c["score"] is not None and c["score"] < GRADE_BENCHMARK:
+                out.append({"key": f"grade:{c['code']}", "severity": "high", "title": f"{c['name']}: grade below {GRADE_BENCHMARK}%",
+                            "detail": f"Current grade {c['score']:.0f}%."})
+    if prefs["goals"]:
+        targets = (repo.get_goal(user_id) or {}).get("course_targets") or {}
+        for c in graded:
+            target = targets.get(c["code"])
+            if target is not None and c["score"] is not None and c["score"] < target:
+                out.append({"key": f"goal:{c['code']}", "severity": "medium",
+                            "title": f"{c['name']}: below your target of {target:.0f}%",
+                            "detail": f"Current grade {c['score']:.0f}%."})
+    if prefs["deadlines"]:
+        upcoming = (repo.get_snapshot(user_id, "upcoming_deadlines") or {}).get("items") or []
+        horizon = now + timedelta(hours=DEADLINE_WARNING_HOURS)
+        for d in upcoming:
+            try:
+                due = datetime.fromisoformat(d["due_at"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if d.get("submitted") is True or not (now <= due <= horizon):
+                continue
+            title = d.get("title") or d.get("name") or "a deadline"
+            out.append({"key": f"deadline:{d.get('id') or title}:{d['due_at']}", "severity": "high",
+                        "title": f"Deadline soon: {title}",
+                        "detail": f"Due {due.strftime('%d %b %H:%M')} UTC and not submitted yet."})
+    return out
+
+
+def _signature(triggers: list[dict]) -> str:
+    return "|".join(sorted(t["key"] for t in triggers))
+
+
 def send_risk_alert(user_id: str, student_id: str, name: str) -> dict:
-    """E-mail the student (and the curator, when one is set) if the risk is above the threshold."""
+    """E-mail the student (and the curator, only with the student's consent) when there are factual warnings.
+
+    Sends once per set of warnings: the same warnings are not mailed again within the cooldown, while new warnings are."""
     repo = _env["repo"]
     inputs = student_inputs(user_id, student_id)
     if not inputs["has_data"]:
         return {"sent": False, "reason": "no data"}
     analysis = analyse(inputs)
-    result, risk = analysis["result"], analysis["result"]["risk"]
-    threshold = notify.threshold()
-    if risk <= threshold:
-        return {"sent": False, "reason": f"risk {result['risk_percent']}% must exceed {threshold:.0%}",
+    result = analysis["result"]
+    prefs = repo.get_notification_preferences(student_id)
+    triggers = factual_triggers(repo, user_id, inputs, analysis["alerts"], prefs)
+    if not triggers:
+        return {"sent": False, "reason": "No attendance, grade, goal or deadline warnings right now.",
                 "risk_percent": result["risk_percent"]}
+    signature = _signature(triggers)
     previous = store.last_alert(repo, student_id)
     if previous:
         age = datetime.now(timezone.utc) - datetime.fromisoformat(previous["sent_at"])
-        if age < ALERT_COOLDOWN and risk < previous["risk"] + 0.15:
-            return {"sent": False, "reason": "already alerted recently", "risk_percent": result["risk_percent"]}
+        if age < ALERT_COOLDOWN and store.last_signature(repo, student_id) == signature:
+            return {"sent": False, "reason": "These warnings were already e-mailed recently.", "risk_percent": result["risk_percent"]}
+    if not prefs["email"]:
+        return {"sent": False, "reason": "E-mail delivery is turned off in your notification settings.",
+                "risk_percent": result["risk_percent"]}
     sender = notify.send_resend if notify.configured() else _env["fallback_sender"]
     recipients = []
     email = repo.get_email_for_user(user_id)
     if email:
         recipients.append((email, False))
     curator = store.get_curator(repo, student_id)
-    if curator and curator["email"].casefold() != (email or "").casefold():
+    if curator and prefs["advisor_consent"] and curator["email"].casefold() != (email or "").casefold():
         recipients.append((curator["email"], True))
     sent_to, errors = [], []
     for address, for_curator in recipients:
-        subject, text, html_body = notify.risk_email(name, result, analysis["alerts"], for_curator)
+        subject, text, html_body = notify.risk_email(name, result, triggers, for_curator)
         ok, reason = (sender(address, subject, text, html_body) if sender is notify.send_resend
                       else sender(address, subject, text))
         (sent_to if ok else errors).append(address if ok else f"{address}: {reason}")
     if sent_to:
-        store.record_alert(repo, student_id, risk)
-        repo.add_notification(student_id, "risk_alert", "High academic risk",
-                              f"The risk model predicts {result['risk_percent']}% risk. See the Monitoring tab.", None)
+        store.record_alert(repo, student_id, result["risk"], signature)
+        repo.add_notification(student_id, "risk_alert", "Academic warnings",
+                              "; ".join(t["title"] for t in triggers[:3]) + ". Open Academic Risk for details.", None)
     return {"sent": bool(sent_to), "to": [a for a in sent_to], "errors": errors, "risk_percent": result["risk_percent"],
+            "warnings": [t["title"] for t in triggers],
             "reason": None if sent_to else (errors[0] if errors else "no e-mail address on file")}
 
 
@@ -296,16 +362,23 @@ def build_router(*, repo, current_user: Callable, require_role: Callable, grades
 
     @router.get("/api/monitoring/curator")
     def get_curator(user=student):
-        return store.get_curator(repo, user.student_id) or {"email": None, "name": None}
+        prefs = repo.get_notification_preferences(user.student_id)
+        curator = store.get_curator(repo, user.student_id) or {"email": None, "name": None}
+        return {**curator, "consent": prefs["advisor_consent"]}
 
     @router.put("/api/monitoring/curator")
     def put_curator(req: CuratorRequest, user=student):
+        if not req.consent:
+            raise HTTPException(status_code=422,
+                                detail="Tick the consent box to let StudyMate copy this advisor on your risk e-mails.")
         store.set_curator(repo, user.student_id, req.email.strip(), req.name)
-        return {"ok": True, "email": req.email.strip(), "name": req.name}
+        repo.save_notification_preferences(user.student_id, {"advisor_consent": True})
+        return {"ok": True, "email": req.email.strip(), "name": req.name, "consent": True}
 
     @router.delete("/api/monitoring/curator")
     def remove_curator(user=student):
         store.delete_curator(repo, user.student_id)
+        repo.save_notification_preferences(user.student_id, {"advisor_consent": False})
         return {"ok": True}
 
     @router.post("/api/monitoring/notify")

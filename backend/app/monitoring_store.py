@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS risk_alert_log (
     risk REAL NOT NULL,
     sent_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS risk_alert_signatures (
+    student_id TEXT PRIMARY KEY,
+    signature TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS risk_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     student_id TEXT NOT NULL,
@@ -126,11 +130,22 @@ def last_alert(repo, student_id: str) -> Optional[dict]:
         return dict(row) if row else None
 
 
-def record_alert(repo, student_id: str, risk: float) -> None:
+def last_signature(repo, student_id: str) -> Optional[str]:
+    """The set of warnings that the last e-mail reported (see monitoring_api.factual_triggers)."""
+    ensure(repo)
+    with repo.connect() as db:
+        row = db.execute("SELECT signature FROM risk_alert_signatures WHERE student_id = ?", (student_id,)).fetchone()
+        return row["signature"] if row else None
+
+
+def record_alert(repo, student_id: str, risk: float, signature: Optional[str] = None) -> None:
     ensure(repo)
     with repo.connect() as db:
         db.execute("DELETE FROM risk_alert_log WHERE student_id = ?", (student_id,))
         db.execute("INSERT INTO risk_alert_log (student_id, risk, sent_at) VALUES (?, ?, ?)", (student_id, risk, now()))
+        if signature is not None:
+            db.execute("DELETE FROM risk_alert_signatures WHERE student_id = ?", (student_id,))
+            db.execute("INSERT INTO risk_alert_signatures (student_id, signature) VALUES (?, ?)", (student_id, signature))
         db.commit()
 
 

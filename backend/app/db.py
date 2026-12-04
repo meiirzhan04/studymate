@@ -28,6 +28,7 @@ UPSERT_KEYS: dict[str, tuple[str, ...]] = {
     "sdu_connections": ("user_id",),
     "moodle_sessions": ("user_id",),
     "moodle_calendars": ("user_id",),
+    "notification_preferences": ("student_id",),
     "sdu_oauth_attempts": ("state",),
     "sdu_snapshots": ("user_id", "kind"),
     "students": ("id",),

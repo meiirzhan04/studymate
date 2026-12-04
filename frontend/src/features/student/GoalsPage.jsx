@@ -379,7 +379,7 @@ export function GoalsPage({ token, onOpenWhatIf, syncVersion }) {
 
   useEffect(() => {
     let active = true
-    api('/api/student/goals?semester=spring-2026', token)
+    api('/api/student/goals', token)
       .then(d => { if (active) { setData(d); setErr('') } })
       .catch(e => { if (active) setErr(e.message) })
     return () => { active = false }
@@ -390,7 +390,7 @@ export function GoalsPage({ token, onOpenWhatIf, syncVersion }) {
     if (editor !== 'overall' || !Number.isFinite(target) || target < GPA_GOAL_RANGE.min || target > GPA_GOAL_RANGE.max) return
     let active = true
     const timer = setTimeout(() => {
-      api(`/api/student/goals/plan?semester=spring-2026&target_gpa=${target}`, token)
+      api(`/api/student/goals/plan?target_gpa=${target}`, token)
         .then(p => { if (active) setLoadedPlan({ target, data: p }) })
         .catch(() => {})
     }, 350)
@@ -472,7 +472,7 @@ export function GoalsPage({ token, onOpenWhatIf, syncVersion }) {
       Object.entries(form.courses).filter(([k, v]) => v !== '' && currentCodes.has(k)).map(([k, v]) => [k, Number(v)])
     )
     try {
-      const result = await api('/api/student/goals?semester=spring-2026', token, {
+      const result = await api('/api/student/goals', token, {
         method: 'PUT',
         body: JSON.stringify({
           target_gpa: numberOrNull(form.gpa),

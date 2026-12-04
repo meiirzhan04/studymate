@@ -176,26 +176,27 @@ def attendance_pressure(courses: list[dict]) -> float:
     return max(course_pressures(courses), default=0.0)
 
 
-def _pressure_effect(pressures: list[float]) -> tuple[float, float]:
-    """(extra risk, GPA points lost) over all courses: smooth and rising, a jump at FX, and several courses add up.
+def _pressure_effect(pressures: list[float]) -> float:
+    """Extra dropout risk from absences over all courses: smooth and rising, a jump at FX, and several courses add up.
 
-    The worst course counts in full and every other course adds a quarter (risk) or a half (GPA) of its own effect."""
-    risks, pens = [], []
+    The worst course counts in full and every other course adds a quarter of its own effect.
+    Absences affect risk only. They never change the grade-based predicted GPA (see apply_attendance_rules)."""
+    risks = []
     for p in pressures:
         q = min(max(p, 0.0), 1.0)
         risks.append(0.85 * q ** 1.5)
-        pens.append(0.9 if p > 1.0 else 0.6 * q ** 1.5)
     if not risks:
-        return 0.0, 0.0
-    extra = min(0.95, max(risks) + 0.25 * (sum(risks) - max(risks)))
-    return extra, min(1.8, max(pens) + 0.5 * (sum(pens) - max(pens)))
+        return 0.0
+    return min(0.95, max(risks) + 0.25 * (sum(risks) - max(risks)))
 
 
 def apply_attendance_rules(risk: float, gpa: float, features: dict) -> tuple[float, float]:
-    """Combine the model's risk and GPA with the absence rule (independent risks: 1 - (1 - a)(1 - b))."""
+    """Combine the model's risk with the absence rule (independent risks: 1 - (1 - a)(1 - b)).
+
+    The GPA is returned unchanged on purpose: predicted GPA is grade-based, and attendance is a separate FX scenario."""
     pressures = features.get("course_pressures") or [features.get("attendance_pressure") or 0.0]
-    extra_risk, penalty = _pressure_effect(pressures)
-    return 1 - (1 - risk) * (1 - extra_risk), max(0.0, gpa - penalty)
+    extra_risk = _pressure_effect(pressures)
+    return 1 - (1 - risk) * (1 - extra_risk), gpa
 
 
 def build_features(courses: list[dict], scores: list[float], trend: Optional[float], missed_deadlines: int,
@@ -213,10 +214,12 @@ def score(features: dict) -> dict:
     """Model prediction plus the deterministic SDU rule: reaching the absence limit is FX, whatever the model says."""
     result = ml.predict(features)
     pressure = features.get("attendance_pressure") or 0.0
+    result["attendance_scenario"] = {"pressure_pct": round(min(pressure, 1.0) * 100), "fx_reached": False, "extra_risk": 0.0}
     if pressure > 0:
-        risk, gpa = apply_attendance_rules(result["risk"], result["predicted_gpa"], features)
+        risk, _ = apply_attendance_rules(result["risk"], result["predicted_gpa"], features)
         delta = risk - result["risk"]
-        result.update(risk=round(risk, 4), risk_percent=round(risk * 100), level=risk_level(risk), predicted_gpa=round(gpa, 2))
+        result.update(risk=round(risk, 4), risk_percent=round(risk * 100), level=risk_level(risk))
+        result["attendance_scenario"]["extra_risk"] = round(delta, 4)
         if delta >= 0.02:
             used = round(min(pressure, 1.0) * 100)
             result["reasons"] = sorted([*result["reasons"], {
@@ -229,6 +232,7 @@ def score(features: dict) -> dict:
             result["helping"] = [h for h in result["helping"] if h["feature"] not in ("attendance_pct", "max_absence_pct", "absent_hours")]
     if features.get("max_absence_pct", 0) >= ABSENCE_LIMIT_PCT:
         result["fx"] = True
+        result["attendance_scenario"]["fx_reached"] = True
         result["risk"] = max(result["risk"], 0.9)
         result["risk_percent"] = round(result["risk"] * 100)
         result["level"] = risk_level(result["risk"])
@@ -240,6 +244,7 @@ def score(features: dict) -> dict:
         result["helping"] = [h for h in result["helping"] if h["feature"] not in ("attendance_pct", "max_absence_pct", "absent_hours")]
     else:
         result["fx"] = False
+    result["attendance_scenario"]["fx"] = result["fx"]
     result["summary"] = summarize(result["risk_percent"], result["level"], result["reasons"], result["helping"])
     return result
 

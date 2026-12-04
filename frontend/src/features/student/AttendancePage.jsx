@@ -53,7 +53,7 @@ function Allowance({ course, loading }) {
   )
 }
 
-function AttendanceCourse({ course, onOpenRisk, loading }) {
+function AttendanceCourse({ course, loading }) {
   const { name, code, status, attendance, absent, pending } = course
   return (
     <li>
@@ -107,11 +107,6 @@ function AttendanceCourse({ course, onOpenRisk, loading }) {
           </div>
           <div className="attendance-detail-history">
             <CourseHistory sessions={course.sessions} />
-            {onOpenRisk && (
-              <button type="button" className="link-btn" onClick={() => onOpenRisk('simulate')}>
-                Open Impact Simulator <Icons.ArrowRight size={14} />
-              </button>
-            )}
           </div>
         </div>
       </details>
@@ -119,7 +114,7 @@ function AttendanceCourse({ course, onOpenRisk, loading }) {
   )
 }
 
-export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduStatus, syncError, onConnect, onOpenRisk, onSync }) {
+export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduStatus, syncError, onConnect, onSync }) {
   const [journal, setJournal] = useState(null)
   const [journalError, setJournalError] = useState(false)
   const [checking, setChecking] = useState(true)
@@ -157,11 +152,6 @@ export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduSta
     <div className="page academic-page page-fade">
       <AcademicPageHeader title="Attendance"
         subtitle={date ? `SDU records · updated ${fmtDay(date)}` : 'SDU course attendance and absence limits'}>
-        {onOpenRisk && (
-          <button type="button" className="btn-ghost btn-sm" onClick={() => onOpenRisk('skips')}>
-            <Icons.Shield size={15} /> Attendance Planner
-          </button>
-        )}
         {onSync && (
           <button type="button" className="btn-primary btn-sm" onClick={onSync} disabled={sduLoading}>
             <Icons.Refresh size={15} className={sduLoading ? 'spinning' : ''} /> {sduLoading ? 'Syncing…' : 'Sync SDU'}
@@ -206,7 +196,7 @@ export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduSta
                   </div>
                   <ul className="academic-ledger-list">
                     {courses.map(course => (
-                      <AttendanceCourse key={course.key} course={course} loading={loading} onOpenRisk={onOpenRisk} />
+                      <AttendanceCourse key={course.key} course={course} loading={loading} />
                     ))}
                   </ul>
                 </>

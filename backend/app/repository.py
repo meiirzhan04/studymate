@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import db as dbmod, deadlines as deadlines_mod, sdu_mock
+from . import db as dbmod, deadlines as deadlines_mod, notification_prefs as prefs_mod, sdu_mock
 
 # Alert thresholds (US-05)
 LOW_GRADE_THRESHOLD = 60
@@ -102,6 +102,15 @@ class SQLiteRepository:
                     course TEXT,
                     read INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS notification_preferences (
+                    student_id TEXT PRIMARY KEY REFERENCES students(id),
+                    attendance INTEGER NOT NULL DEFAULT 1,
+                    grades INTEGER NOT NULL DEFAULT 1,
+                    deadlines INTEGER NOT NULL DEFAULT 1,
+                    goals INTEGER NOT NULL DEFAULT 1,
+                    email INTEGER NOT NULL DEFAULT 1,
+                    advisor_consent INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS password_reset_tokens (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -598,6 +607,50 @@ class SQLiteRepository:
         with self.connect() as db:
             db.execute("UPDATE notifications SET read = 1 WHERE id = ? AND student_id = ?", (notification_id, student_id))
             db.commit()
+
+    def set_notifications_read(self, student_id: str, ids: list[int], read: bool) -> int:
+        """Mark the student's own notifications read or unread; ids of other students are ignored."""
+        if not ids:
+            return 0
+        marks = ",".join("?" * len(ids))
+        with self.connect() as db:
+            cur = db.execute(f"UPDATE notifications SET read = ? WHERE student_id = ? AND id IN ({marks})",
+                             (1 if read else 0, student_id, *ids))
+            db.commit()
+            return cur.rowcount
+
+    def delete_notifications(self, student_id: str, ids: list[int]) -> int:
+        """Permanently remove the student's own notifications; ids of other students are ignored."""
+        if not ids:
+            return 0
+        marks = ",".join("?" * len(ids))
+        with self.connect() as db:
+            cur = db.execute(f"DELETE FROM notifications WHERE student_id = ? AND id IN ({marks})",
+                             (student_id, *ids))
+            db.commit()
+            return cur.rowcount
+
+    def unread_notification_count(self, student_id: str) -> int:
+        with self.connect() as db:
+            row = db.execute("SELECT COUNT(*) AS n FROM notifications WHERE student_id = ? AND read = 0",
+                             (student_id,)).fetchone()
+            return int(row["n"] if row else 0)
+
+    def get_notification_preferences(self, student_id: str) -> dict:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM notification_preferences WHERE student_id = ?", (student_id,)).fetchone()
+        return prefs_mod.from_row(dict(row) if row else None)
+
+    def save_notification_preferences(self, student_id: str, changes: dict) -> dict:
+        """Apply the given switches on top of the saved ones and return the complete preferences."""
+        merged = {**self.get_notification_preferences(student_id), **changes}
+        with self.connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO notification_preferences "
+                "(student_id, attendance, grades, deadlines, goals, email, advisor_consent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (student_id, *prefs_mod.to_row(merged)))
+            db.commit()
+        return merged
 
     def check_brute_force(self, identifier: str) -> bool:
         with self.connect() as db:
@@ -1359,7 +1412,8 @@ class SQLiteRepository:
 
     def sync_sdu_student_data(self, user_id: str, profile: dict, schedule: list | None, grades: list | None, attendance: list | None,
                               deadlines: list | None = None, transcript: list | None = None,
-                              active_term: dict | None = None, replace_local_grades: bool = False) -> dict:
+                              active_term: dict | None = None, replace_local_grades: bool = False,
+                              semester: str | None = None) -> dict:
         student_id = profile.get("student_id")
         fullname = profile.get("fullname")
         email = profile.get("email")
@@ -1407,7 +1461,9 @@ class SQLiteRepository:
                 db.execute("DELETE FROM assessment_items WHERE grade_id IN (SELECT id FROM grades WHERE student_id = ?)", (sid,))
                 db.execute("DELETE FROM grades WHERE student_id = ?", (sid,))
 
-            # Sync SDU grades
+            # Sync SDU grades. Without a semester from the caller, the term that was requested from SDU is used
+            if semester is None and active_term:
+                semester = f"{'spring' if int(active_term['term']) == 1 else 'fall'}-{int(active_term['year'])}"
             if grades and isinstance(grades, list) and sid:
                 for g in grades:
                     if not isinstance(g, dict):
@@ -1441,11 +1497,11 @@ class SQLiteRepository:
                                 "UPDATE grades SET components_json = ? WHERE id = ?",
                                 (json.dumps(comps), existing_grade["id"])
                             )
-                    elif grade_val is not None:  # never invent a score for ungraded courses
+                    elif grade_val is not None and semester:  # never invent a score, nor a term, for ungraded courses
                         comps = [{"name": "Final Grade", "score": grade_val, "weight": 1.0}]
                         db.execute(
-                            "INSERT INTO grades (student_id, semester, course, code, credits, components_json) VALUES (?, 'spring-2026', ?, ?, ?, ?)",
-                            (sid, course_name, code_val, credits_val, json.dumps(comps))
+                            "INSERT INTO grades (student_id, semester, course, code, credits, components_json) VALUES (?, ?, ?, ?, ?, ?)",
+                            (sid, semester, course_name, code_val, credits_val, json.dumps(comps))
                         )
 
             # US-18/19: keep what goal feasibility needs and the single "Final Grade" row drops:
@@ -1517,6 +1573,11 @@ class SQLiteRepository:
         return created
 
     def _add_notification(self, db, sid: str, ntype: str, title: str, detail: str, course: str | None, now: str) -> int:
+        category = prefs_mod.category_for(ntype)
+        if category is not None:
+            row = db.execute("SELECT * FROM notification_preferences WHERE student_id = ?", (sid,)).fetchone()
+            if not prefs_mod.from_row(dict(row) if row else None)[category]:
+                return 0  # the student switched this category off in Notifications preferences
         db.execute(
             "INSERT INTO notifications (student_id, type, title, detail, course, read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
             (sid, ntype, title, detail, course, now)

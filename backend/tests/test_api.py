@@ -939,6 +939,7 @@ def _insights_student(scores):
 
     u = repo.create_user("Insights Student", f"7{secrets.randbelow(10**8):08d}", "password123")
     sid = u["student_id"]
+    repo.save_snapshot(u["id"], "current_term", {"semester": "spring-2026"})   # what a sync records as the current term
     with repo.connect() as db:
         db.execute("DELETE FROM assessment_items WHERE grade_id IN (SELECT id FROM grades WHERE student_id = ?)", (sid,))
         db.execute("DELETE FROM grades WHERE student_id = ?", (sid,))

@@ -75,7 +75,7 @@ export function getStudentPageMeta(tab, { firstName = '', connected = false, cla
     grades:        ['Grades', connected && courseCount ? `${courseCount} ${courseCount === 1 ? 'course' : 'courses'} on your transcript` : 'Semester grades, history, and forecasts'],
     attendance:    ['Attendance', connected ? 'Course absence rates vs. the 30% SDU FX limit' : 'Track attendance across your courses'],
     tasks:         ['Tasks & Deadlines', 'Moodle deadlines and your personal study checklist'],
-    risk:          ['Academic Risk', 'Current risk assessment, key factors, and prevention tools'],
+    risk:          ['Academic Risk', 'Grades, attendance and deadlines that need attention'],
     insights:      ['Analytics & Insights', 'Subject comparisons, study plan, and tutoring'],
     goals:         ['Goals', 'Track progress and plan targets for this term'],
     'what-if':     ['What-if Planner', 'Calculate the assessment score you need to reach your target'],
@@ -95,6 +95,7 @@ export function notifTarget(type) {
   if (type === 'support_reply') return { tab: 'support', label: 'Open conversation' }
   if (type === 'missed_deadline') return { tab: 'tasks', label: 'View deadlines' }
   if (type === 'goal') return { tab: 'goals', label: 'Open goals' }
+  if (type === 'risk_alert') return { tab: 'risk', label: 'Open Academic Risk' }
   return null
 }
 

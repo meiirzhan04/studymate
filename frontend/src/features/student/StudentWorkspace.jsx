@@ -34,7 +34,7 @@ export function StudentWorkspace({ token, user, logout, onUpdateUser, theme, tog
   const [unread, setUnread] = useState(0)
   const [gradesSemester, setGradesSemester] = useState(null)
   const [whatIfCourse, setWhatIfCourse] = useState(null)
-  const [riskSection, setRiskSection] = useState('overview')
+  const [riskSection] = useState('overview')
   const [showPortalConnect, setShowPortalConnect] = useState(false)
   const [showMoodleConnect, setShowMoodleConnect] = useState(false)
   const [toast, setToast] = useState('')
@@ -307,7 +307,6 @@ export function StudentWorkspace({ token, user, logout, onUpdateUser, theme, tog
             sduLoading={sduLoading}
             sduStatus={sduStatus}
             onConnect={() => setShowPortalConnect(true)}
-            onOpenRisk={section => { setRiskSection(section); setTab('risk') }}
           />
         )}
         {tab === 'tasks' && (
@@ -325,6 +324,8 @@ export function StudentWorkspace({ token, user, logout, onUpdateUser, theme, tog
             api={api}
             token={token}
             sduStatus={sduStatus}
+            sduData={sduData}
+            deadlines={deadlines}
             onConnect={() => setShowPortalConnect(true)}
             onSync={handleSduSync}
             syncing={sduLoading}
