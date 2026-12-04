@@ -1,4 +1,8 @@
+<<<<<<< ours
 """Notifications: read/unread/delete persistence, student ownership, preferences, advisor consent and e-mail switch."""
+=======
+"""Notifications: read/unread/delete persistence, student ownership, preferences and the e-mail switch."""
+>>>>>>> theirs
 import pytest
 from fastapi.testclient import TestClient
 
@@ -99,6 +103,7 @@ def test_categories_not_switchable_still_create_notifications(student):
     client.put("/api/student/notification-preferences", headers=h, json={"goals": True, "grades": True})
 
 
+<<<<<<< ours
 def test_preferences_default_to_on_and_consent_to_off(student):
     h = student["headers"]
     prefs = client.get("/api/student/notification-preferences", headers=h).json()
@@ -136,3 +141,15 @@ def test_turning_email_off_blocks_risk_email_with_a_reason(student, monkeypatch)
         assert "turned off" in result["reason"]
     finally:
         client.put("/api/student/notification-preferences", headers=h, json={"email": True})
+=======
+def test_preferences_default_to_on(student):
+    h = student["headers"]
+    prefs = client.get("/api/student/notification-preferences", headers=h).json()
+    assert prefs == {"attendance": True, "grades": True, "deadlines": True, "goals": True, "email": True}
+
+
+def test_advisor_copy_is_not_an_option_anymore(student):
+    h = student["headers"]
+    assert "application/json" not in client.get("/api/monitoring/curator", headers=h).headers.get("content-type", "")
+    assert "advisor_consent" not in client.get("/api/student/notification-preferences", headers=h).json()
+>>>>>>> theirs

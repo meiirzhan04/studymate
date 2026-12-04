@@ -11,6 +11,7 @@ import base64
 import hashlib
 import os
 import json
+import logging
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
@@ -190,25 +191,46 @@ def parse_profile(html: str) -> dict:
     }
 
 
-def parse_transcript(html: str) -> list[dict]:
+def parse_transcript_report(html: str) -> tuple[list[dict], dict]:
+    """Transcript courses plus a report of what could not be read.
+
+    Each term header ("2024 - 2025 . 1") starts a new semester. The header's academic year and term are kept
+    with every course, so semesters and academic years can be grouped without guessing. Course rows that are
+    not under a term header, or that have too few cells, are counted in the report instead of being dropped silently."""
     courses, semester = [], 0
+    year = term = None
+    skipped = 0
     for row in _soup(html).find_all("tr"):
         cells = _cells(row)
         if not cells:
             continue
-        if len(cells) <= 2 and TERM_HEADER.match(cells[0]):
+        header = TERM_HEADER.match(cells[0]) if len(cells) <= 2 else None
+        if header:
             semester += 1
+            year, term = f"{header.group(1)}-{header.group(2)}", int(header.group(3))
             continue
-        if semester and len(cells) >= 7 and COURSE_CODE.match(cells[0]):
-            code, name, credits, ects, grade, letter, point = cells[:7]
-            percent = _number(grade)
-            courses.append({
-                "semester": semester, "course_code": code, "course_name": name,
-                "credits": _number(credits), "ects": _number(ects),
-                "grade": percent, "grade_percent": percent, "letter_grade": letter or None,
-                "grade_point": _number(point), "passed": bool(letter) and letter not in ("F", "FX", "IP"),
-            })
-    return courses
+        if not COURSE_CODE.match(cells[0]):
+            continue
+        if not semester or len(cells) < 7:
+            skipped += 1
+            continue
+        code, name, credits, ects, grade, letter, point = cells[:7]
+        percent = _number(grade)
+        courses.append({
+            "semester": semester, "academic_year": year, "term": term,
+            "course_code": code, "course_name": name,
+            "credits": _number(credits), "ects": _number(ects),
+            "grade": percent, "grade_percent": percent, "letter_grade": letter or None,
+            "grade_point": _number(point), "passed": bool(letter) and letter not in ("F", "FX", "IP"),
+        })
+    report = {"semesters": semester, "courses": len(courses), "skipped_rows": skipped}
+    if skipped:
+        logging.getLogger(__name__).warning("SDU transcript: %d course row(s) could not be read", skipped)
+    return courses, report
+
+
+def parse_transcript(html: str) -> list[dict]:
+    return parse_transcript_report(html)[0]
 
 
 def parse_attendance(html: str, year: int, term: int) -> list[dict]:

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import {
+<<<<<<< ours
   Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import {
@@ -8,6 +9,16 @@ import {
 } from '../../academicRisk.js'
 import { Icons } from '../../components/ui/Icons.jsx'
 import { EmptyState, PageLoader, Pill, ProgressBar, Status } from '../../components/ui/Primitives.jsx'
+=======
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts'
+import {
+  ABSENCE_PERIODS, RISK_TABS, absenceCourseOptions, absenceTrend, attendanceFactors, attendanceRisk, deadlineFactors, deadlinePriority,
+  freshnessLines, gradeFactors, gradeRisk, latestTimestamp, nearestDeadlines, remainingLabel,
+} from '../../academicRisk.js'
+import { Icons } from '../../components/ui/Icons.jsx'
+import { EmptyState, PageLoader, Pill, ProgressBar, Segmented, Status } from '../../components/ui/Primitives.jsx'
+>>>>>>> theirs
 import { SduOnboardCard } from '../auth/SduOnboardCard.jsx'
 import { fmtNum } from '../../utils/format.js'
 
@@ -40,13 +51,23 @@ function useGoals(api, token, version) {
   return state
 }
 
+<<<<<<< ours
 function FactorColumn({ title, items, kind }) {
+=======
+// count: how many courses (or deadlines) are affected. It is never the number of messages below.
+// awaiting: courses that have no current grade yet. They are information, not a risk, so they are neutral.
+function FactorColumn({ title, items, kind, count = 0, awaiting = 0 }) {
+>>>>>>> theirs
   const Icon = kind === 'attention' ? Icons.AlertTriangle : Icons.CheckCircle
   return (
     <div className="ar-factor-col">
       <h3 className={`ar-factor-head ar-factor-head-${kind}`}>
         <Icon size={14} /> {title}
+<<<<<<< ours
         {items.length > 0 && <span className="count-pill">{items.length}</span>}
+=======
+        {count > 0 && <span className="count-pill">{count}</span>}
+>>>>>>> theirs
       </h3>
       {items.length ? (
         <ul className="ar-factor-list">
@@ -57,18 +78,37 @@ function FactorColumn({ title, items, kind }) {
             </li>
           ))}
         </ul>
+<<<<<<< ours
       ) : (
         <p className="muted ar-factor-empty">{kind === 'attention' ? 'Nothing needs attention here.' : 'No verified positive indicators yet.'}</p>
+=======
+      ) : kind === 'attention' ? (
+        awaiting > 0 ? (
+          <p className="muted ar-factor-empty ar-awaiting"><Icons.Clock size={14} /> Awaiting current grades</p>
+        ) : (
+          <p className="muted ar-factor-empty">Nothing needs attention here.</p>
+        )
+      ) : (
+        <p className="muted ar-factor-empty">No verified positive indicators yet.</p>
+>>>>>>> theirs
       )}
     </div>
   )
 }
 
+<<<<<<< ours
 function FactorRow({ attention, safe }) {
   return (
     <div className="ar-factors">
       <FactorColumn title="Needs attention" items={attention} kind="attention" />
       <FactorColumn title="Keeping you safe" items={safe} kind="safe" />
+=======
+function FactorRow({ attention, safe, attentionCount, awaiting }) {
+  return (
+    <div className="ar-factors">
+      <FactorColumn title="Needs attention" items={attention} kind="attention" count={attentionCount} awaiting={awaiting} />
+      <FactorColumn title="Keeping you safe" items={safe} kind="safe" count={safe.length} />
+>>>>>>> theirs
     </div>
   )
 }
@@ -86,11 +126,28 @@ function GradeTab({ model, scholarshipRelevant }) {
     )
   }
   if (model.mode === 'clear') {
+<<<<<<< ours
+=======
+    // Missing grades are not risks: they get a neutral waiting state, not a warning
+    if (model.awaiting) {
+      return (
+        <EmptyState
+          icon={<Icons.Clock size={20} />}
+          title="Awaiting grades"
+          text={`${model.awaiting} ${model.awaiting === 1 ? 'course has' : 'courses have'} no current grade yet.`}
+        />
+      )
+    }
+>>>>>>> theirs
     return (
       <EmptyState
         icon={<Icons.CheckCircle size={20} />}
         title="No course needs attention right now"
+<<<<<<< ours
         text={model.awaiting ? `${model.awaiting} ${model.awaiting === 1 ? 'course is' : 'courses are'} still awaiting current grades.` : 'Every current grade is at or above the thresholds.'}
+=======
+        text="Every current grade is at or above the thresholds."
+>>>>>>> theirs
       />
     )
   }
@@ -132,16 +189,54 @@ function GradeTab({ model, scholarshipRelevant }) {
         Academic benchmarks: 50% passing, 70% and 90% for reference. Courses with your own target are compared with that target.
       </p>
     </>
+<<<<<<< ours
   )
 }
 
 /* ─── Attendance Risk ────────────────────────────────────────────── */
+=======
+  )
+}
+
+/* ─── Attendance Risk ────────────────────────────────────────────── */
+
+const fmtWeek = iso => new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const fmtPp = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${fmtNum(Math.abs(value))} pp`
+
+function AbsenceTooltip({ active, payload }) {
+  if (!active || !payload?.length) return null
+  const w = payload[0].payload
+  return (
+    <div className="chart-tip">
+      <b>Week of {fmtWeek(w.start)}</b>
+      {w.pct == null
+        ? <span>No reliable rate this week</span>
+        : <span>Rate {fmtNum(w.pct)}%</span>}
+      <span>Confirmed absent sessions {w.absent}</span>
+      <span>Evaluated sessions {w.evaluated}</span>
+    </div>
+  )
+}
+
+/** Absence trend: real weekly rates only. Hidden when fewer than two weeks are reliable. */
+function AbsenceTrendCard({ rows, now }) {
+  const [period, setPeriod] = useState('3w')
+  const [courseId, setCourseId] = useState('all')
+  const options = absenceCourseOptions(rows)
+  const selected = options.some(o => o.id === courseId) ? courseId : 'all'
+  const trend = absenceTrend(rows, { period, courseId: selected, today: new Date(now) })
+  const tone = trend?.trend === 'increasing' ? 'danger' : trend?.trend === 'improving' ? 'success' : 'neutral'
+  const label = { increasing: 'Increasing', improving: 'Improving', stable: 'Stable' }
+  const changeTone = !trend ? 'neutral' : trend.change > 0 ? 'danger' : trend.change < 0 ? 'success' : 'neutral'
+  const data = trend ? trend.weeks.map(w => ({ ...w, name: fmtWeek(w.start) })) : []
+>>>>>>> theirs
 
 function TrendBlock({ trend }) {
   if (!trend) return null
   const label = { increasing: 'Increasing', improving: 'Improving', stable: 'Stable' }[trend.trend]
   const tone = trend.trend === 'increasing' ? 'danger' : trend.trend === 'improving' ? 'success' : 'neutral'
   return (
+<<<<<<< ours
     <section className="ar-trend" aria-label="Attendance trend over the last three completed weeks">
       <div className="ar-trend-head">
         <span>Weekly absence trend</span>
@@ -155,11 +250,72 @@ function TrendBlock({ trend }) {
           </li>
         ))}
       </ol>
+=======
+    <section className="ar-trend" aria-label="Absence trend">
+      <div className="ar-trend-controls">
+        <div className="ar-trend-head">
+          <span>Absence trend</span>
+          {trend && <Status tone={tone}>{label[trend.trend]}</Status>}
+        </div>
+        <div className="ar-trend-filters">
+          <label className="ar-trend-course">
+            <span className="muted">Course</span>
+            <select value={selected} onChange={e => setCourseId(e.target.value)}>
+              <option value="all">All courses</option>
+              {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+          </label>
+          <Segmented
+            label="Trend period"
+            options={ABSENCE_PERIODS.map(p => ({ id: p.id, label: p.label }))}
+            value={period}
+            onChange={setPeriod}
+          />
+        </div>
+      </div>
+      {!trend ? (
+        <p className="muted ar-trend-note">Not enough reliable weekly records yet. The chart appears once two completed weeks have marked sessions.</p>
+      ) : (
+        <>
+          <div className="ar-trend-metrics">
+            <div><span className="muted">First available week</span><b className="tabular">{fmtNum(trend.first.pct)}%</b><span className="muted">Week of {fmtWeek(trend.first.start)}</span></div>
+            <div><span className="muted">Latest week</span><b className="tabular">{fmtNum(trend.latest.pct)}%</b><span className="muted">Week of {fmtWeek(trend.latest.start)}</span></div>
+            <div><span className="muted">Change</span><b className={`tabular tone-${changeTone}`}>{fmtPp(trend.change)}</b><span className="muted">percentage points</span></div>
+          </div>
+          <div className="ar-trend-chart" role="img" aria-label={`Weekly absence rate, ${data.length} weeks`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={data} margin={{ top: 12, right: 16, left: -18, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="absenceFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.18} />
+                    <stop offset="100%" stopColor="var(--accent)" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke="var(--border)" />
+                <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} interval={0} padding={{ left: 12, right: 12 }} />
+                <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={v => `${v}%`} stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+                <Tooltip content={<AbsenceTooltip />} />
+                <Area type="monotone" dataKey="pct" connectNulls={false} stroke="var(--accent)" strokeWidth={2.5}
+                  fill="url(#absenceFill)" dot={{ r: 4, fill: 'var(--accent)' }} activeDot={{ r: 6 }} isAnimationActive={false} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
+      <p className="muted ar-trend-foot">
+        Weekly rate = confirmed absent sessions ÷ evaluated sessions. Unmarked and upcoming sessions are excluded; excused sessions are not counted as absent.
+        {trend?.latestMark && <> Latest marked session: {fmtWeek(trend.latestMark)}.</>}
+      </p>
+>>>>>>> theirs
     </section>
   )
 }
 
+<<<<<<< ours
 function AttendanceTab({ model, trend, onSelectTab }) {
+=======
+function AttendanceTab({ model, rows, now, onSelectTab }) {
+>>>>>>> theirs
   if (model.mode === 'clear') {
     return (
       <EmptyState
@@ -204,7 +360,11 @@ function AttendanceTab({ model, trend, onSelectTab }) {
       {model.mode === 'watch' && (
         <p className="ar-note">No course is above 23%. The two highest confirmed absence rates are shown.</p>
       )}
+<<<<<<< ours
       <TrendBlock trend={trend} />
+=======
+      <AbsenceTrendCard rows={rows} now={now} />
+>>>>>>> theirs
     </>
   )
 }
@@ -291,6 +451,7 @@ export function AcademicRiskPage({
   const sync = useCallback(async () => {
     await onSync?.()
   }, [onSync])
+<<<<<<< ours
 
   if (!sduStatus?.connected) return <SduOnboardCard onConnect={onConnect} />
   if (goals.loading || (sduData?.attendance == null && !sduData?.attendanceIssue)) {
@@ -314,6 +475,30 @@ export function AcademicRiskPage({
     deadlines: { factors: deadlineFactors(deadlineModel, now), count: deadlineModel.items.length },
   }
 
+=======
+
+  if (!sduStatus?.connected) return <SduOnboardCard onConnect={onConnect} />
+  if (goals.loading || (sduData?.attendance == null && !sduData?.attendanceIssue)) {
+    return <PageLoader label="Checking your academic risk…" />
+  }
+
+  const scholarshipRelevant = SCHOLARSHIP_CONTEXT_AVAILABLE
+  const gradeModel = gradeRisk(goals.courses, { scholarshipRelevant })
+  const attendanceModel = attendanceRisk(sduData?.attendance || [])
+  const deadlineModel = nearestDeadlines(deadlines?.data?.upcoming || [], now)
+  // Real timestamps only: the SDU sync time, and the newest per-row attendance update time
+  const freshness = freshnessLines({
+    sduSyncedAt: sduStatus?.updated_at,
+    attendanceUpdatedAt: latestTimestamp((sduData?.attendance || []).map(row => row?.updated_at)),
+  }, now)
+
+  const panels = {
+    grades: { factors: gradeFactors(gradeModel), count: gradeModel.affected, awaiting: gradeModel.awaiting },
+    attendance: { factors: attendanceFactors(attendanceModel), count: attendanceModel.mode === 'attention' ? attendanceModel.cards.length : 0 },
+    deadlines: { factors: deadlineFactors(deadlineModel, now), count: deadlineModel.items.length },
+  }
+
+>>>>>>> theirs
   return (
     <div className="page page-fade ar-page">
       <div className="tab-bar ar-tabs" role="tablist" aria-label="Academic risk areas">
@@ -338,10 +523,18 @@ export function AcademicRiskPage({
       </div>
 
       <section className="ar-panel" role="tabpanel" id={`ar-panel-${tab}`} aria-labelledby={`ar-tab-${tab}`}>
+<<<<<<< ours
         <FactorRow attention={panels[tab].factors.attention} safe={panels[tab].factors.safe} />
 
         {tab === 'grades' && <GradeTab model={gradeModel} scholarshipRelevant={scholarshipRelevant} />}
         {tab === 'attendance' && <AttendanceTab model={attendanceModel} trend={trend} onSelectTab={onSelectTab} />}
+=======
+        <FactorRow attention={panels[tab].factors.attention} safe={panels[tab].factors.safe}
+          attentionCount={panels[tab].count} awaiting={panels[tab].awaiting || 0} />
+
+        {tab === 'grades' && <GradeTab model={gradeModel} scholarshipRelevant={scholarshipRelevant} />}
+        {tab === 'attendance' && <AttendanceTab model={attendanceModel} rows={sduData?.attendance || []} now={now} onSelectTab={onSelectTab} />}
+>>>>>>> theirs
         {tab === 'deadlines' && (
           <DeadlineTab model={deadlineModel} deadlines={deadlines} now={now} onSelectTab={onSelectTab} />
         )}

@@ -82,6 +82,11 @@ export function gradeRisk(courses = [], { scholarshipRelevant = false } = {}) {
     mode,
     cards: [...shown].sort(byScore),
     total: cards.length,
+<<<<<<< ours
+=======
+    // Courses that really are a risk. Courses without a current grade are never counted as risks
+    affected: belowThreshold.length,
+>>>>>>> theirs
     awaiting: cards.length - scored.length,
     counts: {
       high: scored.filter(c => c.status.key === 'high').length,
@@ -170,6 +175,7 @@ const mondayOf = day => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay()
  * sessions are left out. Returns null (hide the block) unless each of the three completed weeks
  * has enough marked sessions.
  */
+<<<<<<< ours
 export function attendanceTrend(rows = [], today = new Date()) {
   const marks = []
   for (const row of rows || []) {
@@ -192,6 +198,84 @@ export function attendanceTrend(rows = [], today = new Date()) {
   const delta = round1(latest - (oldest + middle) / 2)
   const trend = delta > TREND_MARGIN ? 'increasing' : delta < -TREND_MARGIN ? 'improving' : 'stable'
   return { trend, delta, weeks }
+=======
+export const ABSENCE_PERIODS = [
+  { id: '3w', label: '3 weeks', weeks: 3 },
+  { id: '1m', label: '1 month', weeks: 4 },
+  { id: 'semester', label: 'Semester', weeks: null },
+]
+
+const sessionMarks = row => (row?.sessions || []).filter(s =>
+  typeof s?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date)
+  && ['present', 'absent', 'permitted'].includes(s.status))
+
+const courseId = row => row?.course_code || row?.lesson || row?.course_name || 'course'
+
+/** Courses that can be picked in the absence trend: every row that has at least one evaluated session. */
+export function absenceCourseOptions(rows = []) {
+  return (rows || [])
+    .filter(row => sessionMarks(row).length > 0)
+    .map(row => ({ id: courseId(row), label: row.course_name || row.lesson || row.course_code || 'Course', code: row.course_code || '' }))
+}
+
+/**
+ * Weekly absence rate from real session marks. Weekly rate = absent sessions / evaluated sessions × 100.
+ * Evaluated = present, absent or permitted (excused). Pending and upcoming hours are left out.
+ * Overall view adds counts across courses; it never averages percentages.
+ * A week with no evaluated sessions, or (in the overall view) where a course has too few marks,
+ * is a gap, never a zero. Returns null when fewer than two weeks are reliable, so the chart is hidden.
+ */
+export function absenceTrend(rows = [], { period = '3w', courseId: selected = 'all', today = new Date() } = {}) {
+  const chosen = (rows || []).filter(row => selected === 'all' || courseId(row) === selected)
+  const marks = chosen.map(row => ({ id: courseId(row), marks: sessionMarks(row) })).filter(c => c.marks.length)
+  const latestMark = marks.flatMap(c => c.marks.map(m => m.date)).sort().at(-1) || null
+  const thisMonday = mondayOf(isoDay(today))
+  const periodDef = ABSENCE_PERIODS.find(p => p.id === period) || ABSENCE_PERIODS[0]
+
+  let starts
+  if (periodDef.weeks) {
+    starts = Array.from({ length: periodDef.weeks }, (_, i) => addDays(thisMonday, -7 * (periodDef.weeks - i)))
+  } else {
+    const earliest = marks.flatMap(c => c.marks.map(m => m.date)).sort()[0]
+    if (!earliest) return null
+    starts = []
+    for (let start = mondayOf(earliest); start < thisMonday; start = addDays(start, 7)) starts.push(start)
+  }
+
+  const weeks = starts.map(start => {
+    const end = addDays(start, 7)
+    const perCourse = marks.map(c => {
+      const inWeek = c.marks.filter(m => m.date >= start && m.date < end)
+      return { id: c.id, evaluated: inWeek.length, absent: inWeek.filter(m => m.status === 'absent').length }
+    })
+    const evaluated = perCourse.reduce((sum, c) => sum + c.evaluated, 0)
+    const absent = perCourse.reduce((sum, c) => sum + c.absent, 0)
+    // Overall: every course with marks in the period needs enough marks in this week, otherwise the week is partial
+    const partial = selected === 'all' && perCourse.some(c => c.evaluated < MIN_MARKED_PER_WEEK)
+    const reliable = evaluated >= MIN_MARKED_PER_WEEK && !partial
+    return {
+      start, end, evaluated, absent,
+      pct: reliable ? round1((absent / evaluated) * 100) : null,
+      partial: partial && evaluated > 0,
+    }
+  })
+
+  const reliableWeeks = weeks.filter(w => w.pct != null)
+  if (reliableWeeks.length < 2) return null
+  const first = reliableWeeks[0].pct
+  const latest = reliableWeeks[reliableWeeks.length - 1].pct
+  const change = round1(latest - first)
+  const trend = change > TREND_MARGIN ? 'increasing' : change < -TREND_MARGIN ? 'improving' : 'stable'
+  return {
+    period: periodDef.id,
+    weeks,
+    first: { start: reliableWeeks[0].start, pct: first },
+    latest: { start: reliableWeeks[reliableWeeks.length - 1].start, pct: latest },
+    change,
+    trend,
+    latestMark,
+  }
+>>>>>>> theirs
 }
 
 /* ─── Deadline risk ──────────────────────────────────────────────── */
@@ -281,7 +365,10 @@ export function gradeFactors(model) {
   if (c.belowTarget) attention.push({ tone: 'warning', text: `${c.belowTarget} ${plural(c.belowTarget, 'course')} below your target grade` })
   if (c.scholarship) attention.push({ tone: 'danger', text: `${c.scholarship} ${plural(c.scholarship, 'course')} below the 70% scholarship threshold` })
   if (c.increased) attention.push({ tone: 'warning', text: `${c.increased} ${plural(c.increased, 'course')} below the 90% increased threshold` })
+<<<<<<< ours
   if (model.awaiting) attention.push({ tone: 'neutral', text: `${model.awaiting} ${plural(model.awaiting, 'course')} awaiting current grades` })
+=======
+>>>>>>> theirs
   if (c.atOrAboveIncreased) safe.push({ tone: 'success', text: `${c.atOrAboveIncreased} ${plural(c.atOrAboveIncreased, 'course')} at 90% or above` })
   if (c.meetingTarget) safe.push({ tone: 'success', text: `${c.meetingTarget} ${plural(c.meetingTarget, 'course')} meeting your target grade` })
   return { attention, safe }

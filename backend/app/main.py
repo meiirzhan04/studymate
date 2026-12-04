@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from .repository import LOW_GRADE_THRESHOLD, MIN_ATTENDANCE, SQLiteRepository
-from . import admin, pms_portal, sdu_client, sdu_mock, sdu_portal, moodle_calendar, notify
+from . import admin, pms_portal, sdu_client, sdu_mock, sdu_portal, moodle_calendar, notify, semester_insights
 from . import deadlines as deadlines_mod
 from . import syllabi
 from . import academics
@@ -1797,45 +1797,31 @@ def study_task_texts(course: dict) -> list[str]:
     ]
 
 
-def _transcript_insights(courses: list) -> Optional[dict]:
-    """Rank the latest semester that has grades (the current term is usually still in progress)."""
-    def percent(c):
-        for k in ("grade_percent", "grade"):
-            try:
-                return float(c.get(k))
-            except (TypeError, ValueError):
-                continue
+def _transcript_insights(courses: list, term: Optional[int] = None) -> Optional[dict]:
+    """Analytics for one SDU semester (default: the newest semester in the transcript, even if still in progress)."""
+    result = semester_insights.analyse(courses, term)
+    if result["selected_term"] is None:
         return None
-
-    def score(c):
-        # Some courses come from SDU with only a letter ("A", no percent): rank them by the letter's floor
-        exact = percent(c)
-        return exact if exact is not None else academics.letter_floor(c.get("letter_grade"))
-    graded = [c for c in courses if score(c) is not None and c.get("semester") is not None]
-    if not graded:
-        return None
-    term = max(int(c["semester"]) for c in graded)
-    ranked = []
-    for rank, c in enumerate(sorted((c for c in graded if int(c["semester"]) == term), key=score), start=1):
-        letter_only = percent(c) is None
-        ranked.append({
-            "rank": rank, "course": c.get("course_name") or c.get("course_code"), "code": c.get("course_code"),
-            "score": score(c), "weak": score(c) < LOW_GRADE_THRESHOLD,
-            "letter": str(c.get("letter_grade")).strip().upper() if letter_only else None,
-            "topic_gap": None, "breakdown_available": False,
-        })
-    weak = [r for r in ranked if r["weak"]]
+    stats = result["stats"] or {}
+    weak = [r for r in result["ranked"] if r["weak"]]
     for r in weak:
         r["tasks"] = study_task_texts(r)
-    return {"semester": f"sem-{term}", "term_label": f"Semester {term}", "threshold": LOW_GRADE_THRESHOLD,
-            "ranked": ranked, "weak_subjects": weak}
+    ranked = [{**r, "rank": i} for i, r in enumerate(result["ranked"], start=1)]
+    return {
+        "semester": f"sem-{result['selected_term']}", "term_label": stats.get("label", "Semester"),
+        "selected_term": result["selected_term"], "current_term": result["current_term"],
+        "semesters": result["semesters"], "stats": stats, "ungraded": result["ungraded"],
+        "consistency": result["consistency"], "thresholds": result["thresholds"],
+        "threshold": semester_insights.PASS_THRESHOLD, "ranked": ranked, "weak_subjects": weak,
+    }
 
 
-def student_insights(student_id: str, semester: str = "spring-2026", user_id: Optional[str] = None) -> dict:
+def student_insights(student_id: str, semester: str = "spring-2026", user_id: Optional[str] = None,
+                     term: Optional[int] = None) -> dict:
     """Weak-subject detection (US-06): courses ranked from weakest to strongest."""
     snap = repo.get_snapshot(user_id, "transcript") if user_id else None
     if snap and snap.get("courses"):
-        from_transcript = _transcript_insights(snap["courses"])
+        from_transcript = _transcript_insights(snap["courses"], term)
         if from_transcript:
             return from_transcript
     graded = [c for c in student_courses(student_id, semester) if c["score"] is not None]
@@ -1856,12 +1842,15 @@ def student_insights(student_id: str, semester: str = "spring-2026", user_id: Op
     weak = [r for r in ranked if r["weak"]]
     for r in weak:
         r["tasks"] = study_task_texts(r)
-    return {"semester": semester, "term_label": "This term", "threshold": LOW_GRADE_THRESHOLD, "ranked": ranked, "weak_subjects": weak}
+    return {"semester": semester, "term_label": "This term", "threshold": LOW_GRADE_THRESHOLD, "ranked": ranked,
+            "weak_subjects": weak, "semesters": [], "stats": None, "ungraded": [], "consistency": None,
+            "selected_term": None, "current_term": None, "thresholds": None}
 
 
 @app.get("/api/student/insights")
-def get_student_insights(user: Annotated[User, Depends(require_role("student"))], semester: str = Query("spring-2026")):
-    data = student_insights(user.student_id, semester, user.id)
+def get_student_insights(user: Annotated[User, Depends(require_role("student"))], semester: str = Query("spring-2026"),
+                         term: Optional[int] = Query(None, ge=1, le=20)):
+    data = student_insights(user.student_id, semester, user.id, term)
     for w in data["weak_subjects"]:
         repo.ensure_study_tasks(user.student_id, w["course"], w["tasks"])
     tasks = repo.get_study_tasks(user.student_id, [w["course"] for w in data["weak_subjects"]])

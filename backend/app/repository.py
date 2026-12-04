@@ -647,7 +647,11 @@ class SQLiteRepository:
         with self.connect() as db:
             db.execute(
                 "INSERT OR REPLACE INTO notification_preferences "
+<<<<<<< ours
                 "(student_id, attendance, grades, deadlines, goals, email, advisor_consent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+=======
+                "(student_id, attendance, grades, deadlines, goals, email) VALUES (?, ?, ?, ?, ?, ?)",
+>>>>>>> theirs
                 (student_id, *prefs_mod.to_row(merged)))
             db.commit()
         return merged
@@ -1445,7 +1449,7 @@ class SQLiteRepository:
             # Keep the real transcript (names, semesters, grades) for Insights
             if isinstance(transcript, list) and transcript:
                 compact = [
-                    {k: c.get(k) for k in ("semester", "course_code", "course_name", "grade_percent", "grade", "letter_grade", "grade_point", "credits", "ects", "passed")}
+                    {k: c.get(k) for k in ("semester", "course_code", "course_name", "grade_percent", "grade", "letter_grade", "grade_point", "credits", "ects", "passed", "academic_year", "term")}
                     for c in transcript if isinstance(c, dict)
                 ]
                 self._swap_snapshot(db, user_id, "transcript", {"courses": compact}, datetime.now(timezone.utc).isoformat())

@@ -274,7 +274,11 @@ def test_insights_keep_letter_only_courses_and_skip_pass_fail():
     ]
     repo.sync_sdu_student_data(u["id"], {"student_id": u["student_id"]}, None, [], None, transcript=transcript,
                                active_term=main_mod.ACTIVE_TERM, replace_local_grades=True)
-    data = student_insights(u["student_id"], "spring-2026", u["id"])
+    # Default is the newest SDU semester (5, still in progress): nothing graded, never a silent switch to 4
+    current = student_insights(u["student_id"], "spring-2026", u["id"])
+    assert current["term_label"] == "Semester 5" and current["ranked"] == []
+    assert [x["status"] for x in current["ungraded"]] == ["in_progress"]
+    data = student_insights(u["student_id"], "spring-2026", u["id"], term=4)
     assert data["term_label"] == "Semester 4"
     assert [(r["course"], r["score"], r["letter"]) for r in data["ranked"]] == [
         ("Databases", 73.0, None), ("Kazakh Language 2", 95.0, "A")]

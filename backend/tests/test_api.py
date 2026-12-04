@@ -1238,10 +1238,14 @@ def test_real_sync_uses_transcript_and_only_the_active_term():
                                transcript=transcript, active_term=ACTIVE_TERM, replace_local_grades=True)
 
     assert student_courses(sid, "spring-2026") == []        # nothing invented, older term skipped
-    data = student_insights(sid, "spring-2026", u["id"])
+    # Default is the newest SDU semester (2, in progress): no grades yet, so nothing is ranked or flagged
+    current = student_insights(sid, "spring-2026", u["id"])
+    assert current["term_label"] == "Semester 2" and current["ranked"] == [] and current["weak_subjects"] == []
+    data = student_insights(sid, "spring-2026", u["id"], term=1)
     assert data["term_label"] == "Semester 1"
     assert [r["course"] for r in data["ranked"]] == ["Calculus", "Programming"]
-    assert [w["course"] for w in data["weak_subjects"]] == ["Calculus"]
+    # Analytics page threshold is the 50-point pass line: Calculus (55) is not flagged any more
+    assert data["threshold"] == 50 and data["weak_subjects"] == []
 
 
 # ─── What-if planner ─────────────────────────────────────────────────────────

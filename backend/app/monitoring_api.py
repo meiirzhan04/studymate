@@ -7,7 +7,6 @@ never imports main and nothing existing had to change shape.
     GET  /api/monitoring/alerts     the alert feed
     POST /api/predict/risk          risk + top-3 SHAP reasons for the signed-in student
     POST /api/simulate              "what if I skip N lectures / M practices"
-    GET/PUT/DELETE /api/monitoring/curator   curator e-mail that receives the same alerts
     POST /api/monitoring/notify     send the risk e-mail now (also runs on a schedule)
     GET  /api/monitoring/model      model version and metrics
     GET  /api/teacher/monitoring/students   risk per student in the teacher's scope
@@ -87,6 +86,7 @@ class SimulateResponse(BaseModel):
     message: str = Field(examples=["New predicted GPA: 3.4. Dropout risk: 15%."])
 
 
+<<<<<<< ours
 class CuratorRequest(BaseModel):
     email: str = Field(min_length=5, max_length=160, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     name: Optional[str] = Field(default=None, max_length=100)
@@ -94,6 +94,8 @@ class CuratorRequest(BaseModel):
     consent: bool = False
 
 
+=======
+>>>>>>> theirs
 # Wired once by build_router(); module-level so record_current_risk() (called after a sync) can reuse them
 _env: dict = {}
 
@@ -204,7 +206,11 @@ def _signature(triggers: list[dict]) -> str:
 
 
 def send_risk_alert(user_id: str, student_id: str, name: str) -> dict:
+<<<<<<< ours
     """E-mail the student (and the curator, only with the student's consent) when there are factual warnings.
+=======
+    """E-mail the student when there are factual warnings. Advisors are never copied.
+>>>>>>> theirs
 
     Sends once per set of warnings: the same warnings are not mailed again within the cooldown, while new warnings are."""
     repo = _env["repo"]
@@ -231,6 +237,7 @@ def send_risk_alert(user_id: str, student_id: str, name: str) -> dict:
     recipients = []
     email = repo.get_email_for_user(user_id)
     if email:
+<<<<<<< ours
         recipients.append((email, False))
     curator = store.get_curator(repo, student_id)
     if curator and prefs["advisor_consent"] and curator["email"].casefold() != (email or "").casefold():
@@ -238,6 +245,12 @@ def send_risk_alert(user_id: str, student_id: str, name: str) -> dict:
     sent_to, errors = [], []
     for address, for_curator in recipients:
         subject, text, html_body = notify.risk_email(name, result, triggers, for_curator)
+=======
+        recipients.append(email)
+    sent_to, errors = [], []
+    for address in recipients:
+        subject, text, html_body = notify.risk_email(name, result, triggers)
+>>>>>>> theirs
         ok, reason = (sender(address, subject, text, html_body) if sender is notify.send_resend
                       else sender(address, subject, text))
         (sent_to if ok else errors).append(address if ok else f"{address}: {reason}")
@@ -360,6 +373,7 @@ def build_router(*, repo, current_user: Callable, require_role: Callable, grades
                             req.lectures, req.practices, req.course_code, current_gpa=inputs.get("gpa"),
                             max_hours=req.max_hours)
 
+<<<<<<< ours
     @router.get("/api/monitoring/curator")
     def get_curator(user=student):
         prefs = repo.get_notification_preferences(user.student_id)
@@ -381,6 +395,8 @@ def build_router(*, repo, current_user: Callable, require_role: Callable, grades
         repo.save_notification_preferences(user.student_id, {"advisor_consent": False})
         return {"ok": True}
 
+=======
+>>>>>>> theirs
     @router.post("/api/monitoring/notify")
     def notify_now(user=student):
         return send_risk_alert(user.id, user.student_id, user.name)

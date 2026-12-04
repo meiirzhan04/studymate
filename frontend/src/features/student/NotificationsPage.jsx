@@ -10,6 +10,7 @@ import {
   selectionState, toggleSelectAll,
 } from '../../notifications.js'
 
+<<<<<<< ours
 const PREF_ROWS = [
   { key: 'attendance', label: 'Attendance warnings', hint: 'Courses whose confirmed absence rate needs attention.' },
   { key: 'grades', label: 'Grade warnings', hint: 'Low grades and grade updates from SDU.' },
@@ -171,6 +172,8 @@ function NotificationPreferences({ token, onNotice }) {
   )
 }
 
+=======
+>>>>>>> theirs
 /* ─── Inbox ──────────────────────────────────────────────────────── */
 
 function InboxRow({ n, open, selected, onToggleOpen, onToggleSelect, onSelectTab }) {
@@ -205,6 +208,7 @@ function InboxRow({ n, open, selected, onToggleOpen, onToggleSelect, onSelectTab
       {open && (
         <div className="inbox-detail">
           <p>{n.detail}</p>
+<<<<<<< ours
           {(target || n.course) && (
             <div className="inbox-detail-actions">
               {target && (
@@ -217,6 +221,13 @@ function InboxRow({ n, open, selected, onToggleOpen, onToggleSelect, onSelectTab
                   Contact advisor
                 </a>
               )}
+=======
+          {target && (
+            <div className="inbox-detail-actions">
+              <button type="button" className="link-btn" onClick={() => onSelectTab?.(target.tab)}>
+                {target.label}
+              </button>
+>>>>>>> theirs
             </div>
           )}
         </div>
@@ -392,7 +403,10 @@ export function NotificationsPage({ token, onUnreadChange, onSelectTab }) {
         )}
       </div>
 
+<<<<<<< ours
       <NotificationPreferences token={token} onNotice={setNotice} />
+=======
+>>>>>>> theirs
     </div>
   )
 }
