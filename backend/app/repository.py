@@ -175,6 +175,15 @@ class SQLiteRepository:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (user_id, course_code)
                 );
+                CREATE TABLE IF NOT EXISTS personal_tasks (
+                    user_id TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    done INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, id)
+                );
                 CREATE TABLE IF NOT EXISTS academic_goals (
                     user_id TEXT PRIMARY KEY,
                     target_gpa REAL,
@@ -561,6 +570,76 @@ class SQLiteRepository:
                 (user_id, course_code, json.dumps(components), datetime.now(timezone.utc).isoformat())
             )
             db.commit()
+
+    @staticmethod
+    def _personal_task(row) -> dict:
+        return {"id": row["id"], "title": row["title"], "done": bool(row["done"]),
+                "created_at": row["created_at"], "updated_at": row["updated_at"]}
+
+    def list_personal_tasks(self, user_id: str) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id, title, done, created_at, updated_at FROM personal_tasks WHERE user_id = ? ORDER BY created_at, id",
+                (user_id,)
+            ).fetchall()
+            return [self._personal_task(r) for r in rows]
+
+    def get_personal_task(self, user_id: str, task_id: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT id, title, done, created_at, updated_at FROM personal_tasks WHERE user_id = ? AND id = ?",
+                (user_id, task_id)
+            ).fetchone()
+            return self._personal_task(row) if row else None
+
+    def upsert_personal_task(self, user_id: str, task_id: str, title: str | None, done: bool | None) -> dict:
+        """Create a task, or change only the fields that were given. Rows are always keyed by the caller's user_id."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self.connect() as db:
+            row = db.execute("SELECT done FROM personal_tasks WHERE user_id = ? AND id = ?", (user_id, task_id)).fetchone()
+            if row is None:
+                db.execute(
+                    "INSERT INTO personal_tasks (user_id, id, title, done, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (user_id, task_id, title, int(bool(done)), now, now)
+                )
+            else:
+                new_done = int(row["done"]) if done is None else int(done)
+                db.execute(
+                    "UPDATE personal_tasks SET title = COALESCE(?, title), done = ?, updated_at = ? WHERE user_id = ? AND id = ?",
+                    (title, new_done, now, user_id, task_id)
+                )
+            db.commit()
+        return self.get_personal_task(user_id, task_id)
+
+    def import_personal_tasks(self, user_id: str, tasks: list[dict]) -> int:
+        """Copy tasks saved in a browser. A task whose id already exists for this user is skipped, so repeated imports never duplicate."""
+        now = datetime.now(timezone.utc).isoformat()
+        inserted = 0
+        with self.connect() as db:
+            for task in tasks:
+                exists = db.execute(
+                    "SELECT 1 FROM personal_tasks WHERE user_id = ? AND id = ?", (user_id, task["id"])
+                ).fetchone()
+                if exists:
+                    continue
+                db.execute(
+                    "INSERT INTO personal_tasks (user_id, id, title, done, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (user_id, task["id"], task["title"], int(bool(task.get("done"))), now, now)
+                )
+                inserted += 1
+            db.commit()
+        return inserted
+
+    def delete_personal_task(self, user_id: str, task_id: str) -> bool:
+        with self.connect() as db:
+            exists = db.execute(
+                "SELECT 1 FROM personal_tasks WHERE user_id = ? AND id = ?", (user_id, task_id)
+            ).fetchone()
+            if not exists:
+                return False
+            db.execute("DELETE FROM personal_tasks WHERE user_id = ? AND id = ?", (user_id, task_id))
+            db.commit()
+            return True
 
     def get_goal(self, user_id: str) -> dict | None:
         with self.connect() as db:

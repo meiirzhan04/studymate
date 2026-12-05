@@ -5,8 +5,9 @@ import {
   addTask, editTask, deleteTask, deadlinesToCsv,
   formatTimer, idleTimer, loadNote, loadPins, loadTasks,
   pauseTimer, resetTimer, saveNote, savePins, saveTasks,
-  startTimer, taskSummary, tickTimer, toggleTask, togglePin,
+  startTimer, taskSummary, tickTimer, tasksToImport, togglePin,
 } from './study.js'
+import { fetchPersonalTasks, importPersonalTasks, removePersonalTask, savePersonalTask } from './personalTasks.js'
 
 /* Personal study tools (US-27 ... US-32).
    Business logic stays in study.js; styles live in the consolidated design system. */
@@ -20,8 +21,10 @@ const getStorage = () => {
 }
 
 /* US-27: Personal study checklist */
-export function StudyChecklistCard({ userId }) {
-  const [tasks, setTasks] = useState(() => loadTasks(getStorage(), userId))
+export function StudyChecklistCard({ userId, token }) {
+  const [tasks, setTasks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [syncError, setSyncError] = useState('')
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [editingId, setEditingId] = useState(null)
@@ -30,28 +33,71 @@ export function StudyChecklistCard({ userId }) {
   const inputId = useId()
 
   useEffect(() => {
-    setTasks(loadTasks(getStorage(), userId))
+    if (!token) return
+    let active = true
+    setTasks([])
+    setLoading(true)
+    setSyncError('')
     setEditingId(null)
     setEditTitle('')
     setEditError('')
     setError('')
-  }, [userId])
+    ;(async () => {
+      try {
+        let server = await fetchPersonalTasks(token)
+        const storage = getStorage()
+        const local = loadTasks(storage, userId)
+        const pending = tasksToImport(local, server)
+        if (pending.length) server = await importPersonalTasks(token, pending)
+        // Browser copies are cleared only after they are on the account, so a failed import loses nothing
+        if (local.every(t => server.some(s => s.id === t.id))) saveTasks(storage, userId, [])
+        if (active) setTasks(server)
+      } catch {
+        if (active) setSyncError('Your checklist could not be loaded. Try again later.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [userId, token])
 
-  const update = next => {
-    setTasks(next)
-    saveTasks(getStorage(), userId, next)
+  const reload = async () => {
+    try {
+      setTasks(await fetchPersonalTasks(token))
+    } catch {
+      /* keep what is shown; the error below explains the failed change */
+    }
   }
 
-  const submit = e => {
+  // Changes show at once; if the server refuses one, the list is reloaded from the account
+  const persist = async action => {
+    try {
+      await action()
+      setSyncError('')
+    } catch {
+      setSyncError('That change was not saved. Try again.')
+      await reload()
+    }
+  }
+
+  const submit = async e => {
     e.preventDefault()
     const result = addTask(tasks, title)
     if (result.error) {
       setError(result.error)
       return
     }
-    update(result.tasks)
+    const task = result.tasks[result.tasks.length - 1]
+    setTasks(result.tasks)
     setTitle('')
     setError('')
+    await persist(() => savePersonalTask(token, task.id, { title: task.title, done: false }))
+  }
+
+  const toggle = async task => {
+    const done = !task.done
+    setTasks(prev => prev.map(t => (t.id === task.id ? { ...t, done } : t)))
+    await persist(() => savePersonalTask(token, task.id, { done }))
   }
 
   const startEditing = task => {
@@ -66,19 +112,22 @@ export function StudyChecklistCard({ userId }) {
     setEditError('')
   }
 
-  const saveEditing = id => {
+  const saveEditing = async id => {
     const result = editTask(tasks, id, editTitle)
     if (result.error) {
       setEditError(result.error)
       return
     }
-    update(result.tasks)
+    const { title: renamed } = result.tasks.find(t => t.id === id)
+    setTasks(result.tasks)
     cancelEditing()
+    await persist(() => savePersonalTask(token, id, { title: renamed }))
   }
 
-  const removeTask = id => {
-    update(deleteTask(tasks, id))
+  const removeTask = async id => {
+    setTasks(deleteTask(tasks, id))
     if (editingId === id) cancelEditing()
+    await persist(() => removePersonalTask(token, id))
   }
 
   const { done, total } = taskSummary(tasks)
@@ -124,8 +173,12 @@ export function StudyChecklistCard({ userId }) {
         <p id={`${inputId}-error`} className="study-error" role="alert">{error}</p>
       )}
 
+      {syncError && (
+        <p className="study-error" role="alert">{syncError}</p>
+      )}
+
       {tasks.length === 0 ? (
-        <p className="muted study-empty">No personal tasks yet. Add what you want to review or finish.</p>
+        <p className="muted study-empty">{loading ? 'Loading your checklist…' : 'No personal tasks yet. Add what you want to review or finish.'}</p>
       ) : (
         <ul className="task-list study-tasks">
           {tasks.map(t => (
@@ -157,7 +210,7 @@ export function StudyChecklistCard({ userId }) {
                     <input
                       type="checkbox"
                       checked={t.done}
-                      onChange={() => update(toggleTask(tasks, t.id))}
+                      onChange={() => toggle(t)}
                     />
                     <span>{t.title}</span>
                   </label>

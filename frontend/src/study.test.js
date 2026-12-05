@@ -238,3 +238,15 @@ test('US-32: options list each course once, student courses first, and filtering
   filterDeadlines(mixed, options[0].value)
   assert.equal(JSON.stringify(mixed), snapshot)
 })
+
+test('checklist import copies only browser tasks the account does not have yet', async () => {
+  const { tasksToImport } = await import('./study.js')
+  const local = [
+    { id: 'a1', title: 'On server already', done: false },
+    { id: 'b2', title: 'Only in browser', done: true },
+    { id: 'bad id!', title: 'Unsafe id', done: false },
+  ]
+  const server = [{ id: 'a1', title: 'On server already', done: false }]
+  assert.deepEqual(tasksToImport(local, server).map(t => t.id), ['b2'])
+  assert.deepEqual(tasksToImport(local, []).map(t => t.id), ['a1', 'b2'])
+})

@@ -17,6 +17,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
+
+from . import academics
 from bs4 import BeautifulSoup
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -211,17 +213,25 @@ def parse_transcript_report(html: str) -> tuple[list[dict], dict]:
             continue
         if not COURSE_CODE.match(cells[0]):
             continue
-        if not semester or len(cells) < 7:
+        # A course row needs at least code, name, credits, ECTS and grade cells. SDU may leave the letter and
+        # point cells empty (no letter yet, or a row without a point), so missing trailing cells count as empty.
+        if not semester or len(cells) < 5:
             skipped += 1
             continue
-        code, name, credits, ects, grade, letter, point = cells[:7]
+        code, name, credits, ects, grade, letter, point = (cells + [""] * 7)[:7]
         percent = _number(grade)
+        letter = letter.strip() or None
+        grade_point = _number(point)
+        if letter is None and grade_point is None and percent is not None:
+            # Only the percentage was published: take the letter and point from the SDU scale for that percentage
+            letter = academics.letter_for(percent)
+            grade_point = academics.grade_point(percent)
         courses.append({
             "semester": semester, "academic_year": year, "term": term,
             "course_code": code, "course_name": name,
             "credits": _number(credits), "ects": _number(ects),
-            "grade": percent, "grade_percent": percent, "letter_grade": letter or None,
-            "grade_point": _number(point), "passed": bool(letter) and letter not in ("F", "FX", "IP"),
+            "grade": percent, "grade_percent": percent, "letter_grade": letter,
+            "grade_point": grade_point, "passed": bool(letter) and letter not in ("F", "FX", "IP"),
         })
     report = {"semesters": semester, "courses": len(courses), "skipped_rows": skipped}
     if skipped:

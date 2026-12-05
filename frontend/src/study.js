@@ -92,6 +92,14 @@ function cleanTasks(value) {
 export const loadTasks = (storage, userId) => cleanTasks(readJson(storage, storageKey('tasks', userId), []))
 export const saveTasks = (storage, userId, tasks) => writeJson(storage, storageKey('tasks', userId), tasks)
 
+const SERVER_TASK_ID = /^[A-Za-z0-9_-]{1,80}$/
+
+/** Browser tasks the account does not have yet. Ids the server would reject are left out. */
+export function tasksToImport(localTasks, serverTasks) {
+  const known = new Set((serverTasks || []).map(t => t.id))
+  return (localTasks || []).filter(t => !known.has(t.id) && SERVER_TASK_ID.test(t.id) && t.title.length <= TASK_TITLE_LIMIT)
+}
+
 /* ── US-28 Personal course notes ───────────────────────────────────── */
 
 export const NOTE_LIMIT = 500

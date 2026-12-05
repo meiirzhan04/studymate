@@ -6,7 +6,7 @@ import { dueLabel, stripTeacher } from '../../utils/format.js'
 import { Icons } from '../../components/ui/Icons.jsx'
 import { EmptyState, Pill, Segmented, Status } from '../../components/ui/Primitives.jsx'
 
-export function TasksPage({ userId, sduData, sduStatus, deadlines, onOpenMoodle, onConnectSdu }) {
+export function TasksPage({ userId, token, sduData, sduStatus, deadlines, onOpenMoodle, onConnectSdu }) {
   const [courseFilter, setCourseFilter] = useState(ALL_COURSES)
   const [deadlineFilter, setDeadlineFilter] = useState('upcoming') // 'upcoming' | 'overdue'
 
@@ -153,7 +153,7 @@ export function TasksPage({ userId, sduData, sduStatus, deadlines, onOpenMoodle,
         </div>
 
         {/* Right: Matched Companion Personal Checklist */}
-        <StudyChecklistCard userId={userId} />
+        <StudyChecklistCard userId={userId} token={token} />
       </section>
     </div>
   )
