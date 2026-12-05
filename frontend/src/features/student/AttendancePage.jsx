@@ -142,10 +142,6 @@ function History({ sessions }) {
   )
 }
 
-<<<<<<< ours
-function AttendanceCourse({ course, loading }) {
-  const { name, code, status, attendance, absent, pending } = course
-=======
 function CourseDetail({ course }) {
   const { plan, breakdown, sessions, total, absent, present, pending, upcoming, goal, attendance } = course
   const pendingNote = pending > 0 && plan.known
@@ -188,7 +184,6 @@ function CourseDetail({ course }) {
 
 function AttendanceCourse({ course }) {
   const { status, attendance, attendanceSource, absent, goal, upcoming, plan } = course
->>>>>>> theirs
   return (
     <li>
       <details className="att-course" name="attendance-courses">
@@ -210,56 +205,15 @@ function AttendanceCourse({ course }) {
           <span className="att-cell"><span className="att-label">Status</span><Status tone={status.tone}>{status.label}</Status></span>
           <Icons.ChevronDown size={16} className="academic-chevron att-chevron" />
         </summary>
-<<<<<<< ours
-        <div className="attendance-detail">
-          <div className="attendance-detail-facts">
-            <dl>
-              <div><dt>Term contact hours</dt><dd>{hours(course.hours)}</dd></div>
-              <div><dt>Present</dt><dd>{hours(course.present)}</dd></div>
-              <div><dt>Excused</dt><dd>{hours(course.permitted)}</dd></div>
-              <div><dt>Upcoming contact hours</dt><dd>{hours(course.remaining)}</dd></div>
-            </dl>
-            {course.limit != null && <p>Up to {hours(course.limit)} of confirmed absence keeps this course below the FX threshold.</p>}
-            {course.conflicted && <p className="tone-warning">SDU and Academic Risk have different journal totals. Sync again to refresh the allowance.</p>}
-            {course.remainingHours == null && !course.conflicted && <p className="muted">The allowance needs confirmed absences and the course’s total contact hours from a synced journal.</p>}
-            {pending > 0 && (
-              <p className="tone-warning">
-                If all {hours(pending)} unmarked become absences, {course.pendingFx ? 'this course would reach the FX limit.'
-                  : course.conditionalHours == null ? 'the remaining allowance is unavailable.'
-                    : `${hours(course.conditionalHours)} of allowance would remain.`}
-              </p>
-            )}
-            {course.policyHours > 0 && course.remaining != null && course.remaining < course.policyHours && (
-              <p className="muted">The policy leaves {hours(course.policyHours)} of margin. The allowance above is capped by the remaining timetable.</p>
-            )}
-            {course.remaining == null && course.policyHours != null && (
-              <p className="muted">SDU did not provide the upcoming hours for this course.</p>
-            )}
-            {course.remaining > 0 && course.remainingHours != null && !course.classes && (
-              <p className="muted">Class counts require a verified timetable with consistent lesson lengths.</p>
-            )}
-          </div>
-          <div className="attendance-detail-history">
-            <CourseHistory sessions={course.sessions} />
-          </div>
-        </div>
-=======
         <CourseDetail course={course} />
->>>>>>> theirs
       </details>
     </li>
   )
 }
 
 export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduStatus, syncError, onConnect, onSync }) {
-<<<<<<< ours
-  const [journal, setJournal] = useState(null)
-  const [journalError, setJournalError] = useState(false)
-  const [checking, setChecking] = useState(true)
-=======
   const [goal, setGoal] = useState(null)
   const [goalError, setGoalError] = useState(false)
->>>>>>> theirs
   const connected = sduStatus?.connected
   const rows = sduData?.attendance || []
 
@@ -331,15 +285,8 @@ export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduSta
                     <span>Course</span><span>Current attendance*</span><span>Absent</span><span>Goal</span>
                     <span>Upcoming</span><span>Can miss · goal*</span><span>Status</span><span />
                   </div>
-<<<<<<< ours
-                  <ul className="academic-ledger-list">
-                    {courses.map(course => (
-                      <AttendanceCourse key={course.key} course={course} loading={loading} />
-                    ))}
-=======
                   <ul className="att-list">
                     {courses.map(course => <AttendanceCourse key={course.key} course={course} />)}
->>>>>>> theirs
                   </ul>
                 </>
               ) : (

@@ -82,11 +82,8 @@ export function gradeRisk(courses = [], { scholarshipRelevant = false } = {}) {
     mode,
     cards: [...shown].sort(byScore),
     total: cards.length,
-<<<<<<< ours
-=======
     // Courses that really are a risk. Courses without a current grade are never counted as risks
     affected: belowThreshold.length,
->>>>>>> theirs
     awaiting: cards.length - scored.length,
     counts: {
       high: scored.filter(c => c.status.key === 'high').length,
@@ -175,30 +172,6 @@ const mondayOf = day => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay()
  * sessions are left out. Returns null (hide the block) unless each of the three completed weeks
  * has enough marked sessions.
  */
-<<<<<<< ours
-export function attendanceTrend(rows = [], today = new Date()) {
-  const marks = []
-  for (const row of rows || []) {
-    for (const s of row?.sessions || []) {
-      if (typeof s?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && (s.status === 'present' || s.status === 'absent')) {
-        marks.push(s)
-      }
-    }
-  }
-  const thisMonday = mondayOf(isoDay(today))
-  const weeks = [21, 14, 7].map(back => {
-    const start = addDays(thisMonday, -back)
-    const end = addDays(start, 7)
-    const inWeek = marks.filter(m => m.date >= start && m.date < end)
-    const absent = inWeek.filter(m => m.status === 'absent').length
-    return { start, marked: inWeek.length, pct: inWeek.length ? round1((absent / inWeek.length) * 100) : null }
-  })
-  if (weeks.some(w => w.marked < MIN_MARKED_PER_WEEK)) return null
-  const [oldest, middle, latest] = weeks.map(w => w.pct)
-  const delta = round1(latest - (oldest + middle) / 2)
-  const trend = delta > TREND_MARGIN ? 'increasing' : delta < -TREND_MARGIN ? 'improving' : 'stable'
-  return { trend, delta, weeks }
-=======
 export const ABSENCE_PERIODS = [
   { id: '3w', label: '3 weeks', weeks: 3 },
   { id: '1m', label: '1 month', weeks: 4 },
@@ -275,7 +248,6 @@ export function absenceTrend(rows = [], { period = '3w', courseId: selected = 'a
     trend,
     latestMark,
   }
->>>>>>> theirs
 }
 
 /* ─── Deadline risk ──────────────────────────────────────────────── */
@@ -365,10 +337,6 @@ export function gradeFactors(model) {
   if (c.belowTarget) attention.push({ tone: 'warning', text: `${c.belowTarget} ${plural(c.belowTarget, 'course')} below your target grade` })
   if (c.scholarship) attention.push({ tone: 'danger', text: `${c.scholarship} ${plural(c.scholarship, 'course')} below the 70% scholarship threshold` })
   if (c.increased) attention.push({ tone: 'warning', text: `${c.increased} ${plural(c.increased, 'course')} below the 90% increased threshold` })
-<<<<<<< ours
-  if (model.awaiting) attention.push({ tone: 'neutral', text: `${model.awaiting} ${plural(model.awaiting, 'course')} awaiting current grades` })
-=======
->>>>>>> theirs
   if (c.atOrAboveIncreased) safe.push({ tone: 'success', text: `${c.atOrAboveIncreased} ${plural(c.atOrAboveIncreased, 'course')} at 90% or above` })
   if (c.meetingTarget) safe.push({ tone: 'success', text: `${c.meetingTarget} ${plural(c.meetingTarget, 'course')} meeting your target grade` })
   return { attention, safe }

@@ -1,11 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-<<<<<<< ours
-  RISK_TABS, agoLabel, attendanceFactors, attendanceRisk, attendanceStatus, attendanceTrend,
-=======
   RISK_TABS, agoLabel, absenceCourseOptions, absenceTrend, attendanceFactors, attendanceRisk, attendanceStatus,
->>>>>>> theirs
   confirmedAbsencePct, deadlineFactors, deadlinePriority, freshnessLines, gradeFactors, gradeRisk,
   gradeStatus, latestTimestamp, nearestDeadlines, remainingLabel,
 } from './academicRisk.js'
@@ -96,14 +92,10 @@ test('grade factors cite only real counts', () => {
   ], { scholarshipRelevant: true })
   const { attention, safe } = gradeFactors(model)
   assert.ok(attention.some(f => f.text === '1 course below the 50% passing grade'))
-<<<<<<< ours
-  assert.ok(attention.some(f => f.text === '1 course awaiting current grades'))
-=======
   // A missing grade is not a risk: it is not listed under Needs attention and is not counted there
   assert.ok(!attention.some(f => /awaiting/.test(f.text)))
   assert.equal(model.affected, 1)
   assert.equal(model.awaiting, 1)
->>>>>>> theirs
   assert.ok(safe.some(f => f.text === '1 course at 90% or above'))
   assert.ok(safe.some(f => f.text === '1 course meeting your target grade'))
 })
@@ -195,21 +187,12 @@ function sessions(week, marks) {
   })
 }
 
-<<<<<<< ours
-test('trend is hidden when there are not enough dated marks in every completed week', () => {
-  const rows = [{ sessions: sessions('2026-11-16', [[0, 'present'], [1, 'absent']]) }]
-  assert.equal(attendanceTrend(rows, TODAY), null)
-})
-
-test('trend reads increasing, improving or stable from real weekly absence rates', () => {
-=======
 test('absence trend is hidden when fewer than two weeks have enough real marks', () => {
   const rows = [{ sessions: sessions('2026-11-16', [[0, 'present'], [1, 'absent']]) }]
   assert.equal(absenceTrend(rows, { period: '3w', today: TODAY }), null)
 })
 
 test('weekly rate is absent / evaluated sessions, with increasing, improving and stable trends', () => {
->>>>>>> theirs
   const rows = [{
     sessions: [
       ...sessions('2026-11-16', [[0, 'present'], [1, 'present'], [2, 'present'], [3, 'present']]),   // 0%
@@ -217,17 +200,6 @@ test('weekly rate is absent / evaluated sessions, with increasing, improving and
       ...sessions('2026-11-30', [[0, 'absent'], [1, 'absent'], [2, 'present'], [3, 'absent']]),     // 75%
     ],
   }]
-<<<<<<< ours
-  const result = attendanceTrend(rows, TODAY)
-  assert.equal(result.trend, 'increasing')
-  assert.deepEqual(result.weeks.map(w => w.pct), [0, 25, 75])
-})
-
-test('unmarked, upcoming and excused sessions do not count toward the trend', () => {
-  const rows = [{
-    sessions: [
-      ...sessions('2026-11-16', [[0, 'present'], [1, 'present'], [2, 'pending'], [3, 'upcoming'], [4, 'permitted']]),
-=======
   const result = absenceTrend(rows, { period: '3w', today: TODAY })
   assert.equal(result.trend, 'increasing')
   assert.deepEqual(result.weeks.map(w => w.pct), [0, 25, 75])
@@ -240,29 +212,10 @@ test('pending, upcoming and excused sessions follow the policy: excused counts a
   const rows = [{
     sessions: [
       ...sessions('2026-11-16', [[0, 'present'], [1, 'permitted'], [2, 'pending'], [3, 'upcoming'], [4, 'absent']]),
->>>>>>> theirs
       ...sessions('2026-11-23', [[0, 'present'], [1, 'present']]),
       ...sessions('2026-11-30', [[0, 'present'], [1, 'present']]),
     ],
   }]
-<<<<<<< ours
-  // Only 2 marked sessions each week; the pending/upcoming/excused ones are ignored
-  const result = attendanceTrend(rows, TODAY)
-  assert.ok(result)
-  assert.deepEqual(result.weeks.map(w => w.marked), [2, 2, 2])
-  assert.equal(result.trend, 'stable')
-})
-
-test('a week of comparable records that improves is labelled improving', () => {
-  const rows = [{
-    sessions: [
-      ...sessions('2026-11-16', [[0, 'absent'], [1, 'absent'], [2, 'present'], [3, 'present']]),
-      ...sessions('2026-11-23', [[0, 'absent'], [1, 'present'], [2, 'present'], [3, 'present']]),
-      ...sessions('2026-11-30', [[0, 'present'], [1, 'present'], [2, 'present'], [3, 'present']]),
-    ],
-  }]
-  assert.equal(attendanceTrend(rows, TODAY).trend, 'improving')
-=======
   const result = absenceTrend(rows, { period: '3w', today: TODAY })
   assert.deepEqual(result.weeks.map(w => w.evaluated), [3, 2, 2])
   assert.deepEqual(result.weeks.map(w => w.absent), [1, 0, 0])
@@ -331,7 +284,6 @@ test('the current, unfinished week is never part of the trend', () => {
   const result = absenceTrend(rows, { period: '3w', today: TODAY })
   assert.equal(result.weeks.at(-1).start, '2026-11-30')
   assert.equal(result.weeks.some(w => w.start === '2026-12-07'), false)
->>>>>>> theirs
 })
 
 /* ─── Deadlines ─────────────────────────────────────────────────── */
@@ -395,8 +347,6 @@ test('attendance update time is the newest real row timestamp, never invented', 
   const lines = freshnessLines({ attendanceUpdatedAt: newest }, Date.parse('2026-12-03T09:00:00Z'))
   assert.deepEqual(lines, [{ label: 'Attendance marks updated', value: '30 min ago' }])
 })
-<<<<<<< ours
-=======
 
 test('no grades at all: nothing is counted as a risk, all courses are awaiting', () => {
   const model = gradeRisk([{ course: 'A', code: 'A1', score: null }, { course: 'B', code: 'B1', score: null }])
@@ -404,4 +354,3 @@ test('no grades at all: nothing is counted as a risk, all courses are awaiting',
   assert.equal(model.awaiting, 2)
   assert.deepEqual(gradeFactors(model).attention, [])
 })
->>>>>>> theirs

@@ -647,11 +647,7 @@ class SQLiteRepository:
         with self.connect() as db:
             db.execute(
                 "INSERT OR REPLACE INTO notification_preferences "
-<<<<<<< ours
-                "(student_id, attendance, grades, deadlines, goals, email, advisor_consent) VALUES (?, ?, ?, ?, ?, ?, ?)",
-=======
                 "(student_id, attendance, grades, deadlines, goals, email) VALUES (?, ?, ?, ?, ?, ?)",
->>>>>>> theirs
                 (student_id, *prefs_mod.to_row(merged)))
             db.commit()
         return merged

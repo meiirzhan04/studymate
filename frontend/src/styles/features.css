@@ -3797,20 +3797,6 @@ details[open] > summary > .academic-chevron { transform: rotate(180deg); }
 .inbox-detail { padding: 2px 16px 16px 60px; }
 .inbox-detail p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
 .inbox-detail-actions { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
-<<<<<<< ours
-.inbox-prefs {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-.inbox-prefs h2 { margin: 0; font-size: 16px; }
-.inbox-prefs-lede { margin: 0; font-size: 13px; }
-=======
->>>>>>> theirs
 .inbox-pref-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .inbox-pref-list li {
   display: flex;
@@ -3850,16 +3836,6 @@ details[open] > summary > .academic-chevron { transform: rotate(180deg); }
 .inbox-switch.on { background: var(--accent); border-color: var(--accent); }
 .inbox-switch.on span { transform: translateX(16px); }
 .inbox-switch:disabled { opacity: 0.5; cursor: default; }
-<<<<<<< ours
-.inbox-advisor h3 { margin: 6px 0 4px; font-size: 14px; }
-.inbox-advisor p { margin: 0 0 10px; font-size: 12.5px; }
-.inbox-advisor-form { display: grid; gap: 8px; max-width: 520px; }
-.inbox-advisor-form > label { font-size: 13px; font-weight: 500; }
-.inbox-consent { display: flex; align-items: flex-start; gap: 8px; font-weight: 400 !important; color: var(--text-secondary); }
-.inbox-advisor-actions { display: flex; gap: 8px; }
-.inbox-send { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-=======
->>>>>>> theirs
 
 @media (max-width: 760px) {
   .inbox-search { flex-basis: 100%; min-width: 0; }
@@ -3882,8 +3858,6 @@ details[open] > summary > .academic-chevron { transform: rotate(180deg); }
 @media (max-width: 480px) {
   .ar-trend-weeks { grid-template-columns: 1fr 1fr 1fr; }
 }
-<<<<<<< ours
-=======
 
 /* GPA history & graduation: full content width, ~60/40 split, equal card heights. */
 .grades-history {
@@ -4084,4 +4058,3 @@ details[open] > summary > .academic-chevron { transform: rotate(180deg); }
   .att-two { grid-template-columns: 1fr; }
   .att-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
->>>>>>> theirs
