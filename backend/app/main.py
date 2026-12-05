@@ -6,6 +6,7 @@ import hmac
 import json
 import math
 import os
+import re
 import secrets
 import smtplib
 import socket
@@ -2243,6 +2244,74 @@ def update_study_task(task_id: int, req: StudyTaskUpdate, user: Annotated[User, 
     if not repo.set_study_task_done(user.student_id, task_id, req.done):
         raise HTTPException(status_code=404, detail="Task not found")
     return {"ok": True}
+
+
+PERSONAL_TASK_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+def personal_task_id(value: str) -> str:
+    if not PERSONAL_TASK_ID.match(value or ""):
+        raise HTTPException(status_code=400, detail="Invalid task id.")
+    return value
+
+
+def clean_personal_title(value: str | None) -> str | None:
+    if value is None:
+        return None
+    title = value.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Enter a task title.")
+    if len(title) > 120:
+        raise HTTPException(status_code=400, detail="Keep the title under 120 characters.")
+    return title
+
+
+class PersonalTaskRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=500)
+    done: Optional[bool] = None
+
+
+class PersonalTaskImportItem(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=500)
+    done: bool = False
+
+
+class PersonalTaskImport(BaseModel):
+    tasks: list[PersonalTaskImportItem] = Field(default_factory=list, max_length=200)
+
+
+@app.get("/api/student/personal-tasks")
+def list_personal_tasks(user: Annotated[User, Depends(require_role("student"))]):
+    return {"tasks": repo.list_personal_tasks(user.id)}
+
+
+@app.put("/api/student/personal-tasks/{task_id}")
+def put_personal_task(task_id: str, req: PersonalTaskRequest, user: Annotated[User, Depends(require_role("student"))]):
+    """Create or update one personal task. Only the caller's own tasks are read or written."""
+    task_id = personal_task_id(task_id)
+    title = clean_personal_title(req.title)
+    if repo.get_personal_task(user.id, task_id) is None and title is None:
+        raise HTTPException(status_code=400, detail="Enter a task title.")
+    return {"task": repo.upsert_personal_task(user.id, task_id, title, req.done)}
+
+
+@app.delete("/api/student/personal-tasks/{task_id}")
+def delete_personal_task(task_id: str, user: Annotated[User, Depends(require_role("student"))]):
+    task_id = personal_task_id(task_id)
+    if not repo.delete_personal_task(user.id, task_id):
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"ok": True}
+
+
+@app.post("/api/student/personal-tasks/import")
+def import_personal_tasks(req: PersonalTaskImport, user: Annotated[User, Depends(require_role("student"))]):
+    """One-time copy of tasks that were kept in this browser. Existing ids are skipped, not duplicated."""
+    items = []
+    for item in req.tasks:
+        items.append({"id": personal_task_id(item.id), "title": clean_personal_title(item.title), "done": item.done})
+    imported = repo.import_personal_tasks(user.id, items)
+    return {"imported": imported, "tasks": repo.list_personal_tasks(user.id)}
 
 
 class TutoringRequest(BaseModel):

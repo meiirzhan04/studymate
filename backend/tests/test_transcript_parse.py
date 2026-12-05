@@ -40,3 +40,32 @@ def test_short_course_rows_are_reported():
 def test_parse_transcript_still_returns_the_courses_only():
     html = page(term("2024 - 2025 . 1"), ROW.format(code="INF 231", name="Systems", cr=6, ects=6, grade=87, letter="B+", point=3.33))
     assert [c["course_code"] for c in parse_transcript(html)] == ["INF 231"]
+
+
+def test_a_row_with_empty_letter_and_point_cells_is_kept():
+    html = page(
+        term("2024 - 2025 . 1"),
+        "<tr><td>INF 231</td><td>Systems</td><td>6</td><td>6</td><td>87</td><td></td><td></td></tr>",
+        "<tr><td>MAT 205</td><td>Statistics</td><td>5</td><td>5</td><td>68</td></tr>",
+    )
+    courses, report = parse_transcript_report(html)
+    assert [c["course_code"] for c in courses] == ["INF 231", "MAT 205"]
+    assert report["skipped_rows"] == 0
+
+
+def test_a_percentage_without_letter_or_point_uses_the_sdu_scale():
+    html = page(
+        term("2024 - 2025 . 1"),
+        "<tr><td>INF 231</td><td>Systems</td><td>6</td><td>6</td><td>87</td><td></td><td></td></tr>",
+        "<tr><td>MAT 205</td><td>Statistics</td><td>5</td><td>5</td><td>68</td></tr>",
+    )
+    courses, _ = parse_transcript_report(html)
+    assert (courses[0]["letter_grade"], courses[0]["grade_point"]) == ("B+", 3.33)
+    assert (courses[1]["letter_grade"], courses[1]["grade_point"]) == ("C", 2.0)  # 68% is in the 65–69 band
+
+
+def test_a_row_with_only_a_letter_keeps_its_published_point_empty_not_zero():
+    html = page(term("2024 - 2025 . 1"),
+                "<tr><td>ENG 102</td><td>English</td><td>4</td><td>4</td><td></td><td>P</td><td></td></tr>")
+    courses, _ = parse_transcript_report(html)
+    assert courses[0]["letter_grade"] == "P" and courses[0]["grade_point"] is None

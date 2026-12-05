@@ -312,6 +312,7 @@ export function StudentWorkspace({ token, user, logout, onUpdateUser, theme, tog
         {tab === 'tasks' && (
           <TasksPage
             userId={user?.id}
+            token={token}
             sduData={sduData}
             sduStatus={sduStatus}
             deadlines={deadlines}

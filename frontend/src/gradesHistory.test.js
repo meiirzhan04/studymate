@@ -69,3 +69,16 @@ test('graduation progress with no transcript is empty, not zero-filled', () => {
   assert.equal(g.hasRecords, false)
   assert.equal(g.completed, 0)
 })
+
+test('each semester says why it has no GPA point: in progress, no GPA grades, or no courses', () => {
+  const t = [
+    c(1, 'A', 6, 'A', 4),
+    { semester: 2, course_code: 'P', course_name: 'Pass only', ects: 6, letter_grade: 'P', grade_point: null, passed: true },
+    c(3, 'IP', 6, 'IP', null),
+    c(5, 'B', 6, 'B', 3),
+  ]
+  const series = semesterSeries(t)
+  assert.deepEqual(series.map(s => s.status), ['graded', 'no_gpa', 'in_progress', 'no_courses', 'graded'])
+  assert.deepEqual(series.map(s => s.semester), [1, 2, 3, 4, 5])
+  assert.equal(series[1].gpa, null)
+})

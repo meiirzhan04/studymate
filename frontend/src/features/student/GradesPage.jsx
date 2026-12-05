@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api } from '../../services/api.js'
 import { calcGPA, calcCompletedCredits, ectsOf } from '../../gpa.js'
 import { graduationProgress, semesterSeries, yearSeries } from '../../gradesHistory.js'
@@ -158,6 +158,19 @@ function BreakdownModal({ token, userId, course, onClose, onOpenWhatIf }) {
   )
 }
 
+// Semester label under the axis; a semester without a GPA point says why instead of leaving a gap
+function SemesterTick({ x, y, payload, labels }) {
+  const note = labels[payload.value]
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text dy={12} textAnchor="middle" fill="var(--text-muted)" fontSize={12}>{payload.value}</text>
+      {note && <text dy={28} textAnchor="middle" fill="var(--accent)" fontSize={11}>{note}</text>}
+    </g>
+  )
+}
+
+const STATUS_NOTE = { in_progress: 'In progress', no_gpa: 'No GPA grades' }
+
 function GpaTrendCard({ transcript }) {
   const [scale, setScale] = useState('semesters')
   const semesters = useMemo(() => semesterSeries(transcript), [transcript])
@@ -183,17 +196,21 @@ function GpaTrendCard({ transcript }) {
       <p className="muted" style={{ margin: '0 0 12px' }}>
         {scale === 'years'
           ? 'Year GPA is weighted by ECTS across all graded courses in that academic year.'
-          : 'Semester GPA is weighted by ECTS. Semesters without grades stay in place as gaps.'}
+          : 'Semester GPA is weighted by ECTS. Semesters without a GPA are labelled, not plotted.'}
       </p>
       {hasGpa ? (
         <div className="grades-chart">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={data} margin={{ top: 12, right: 28, left: -24, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} interval={0} padding={{ left: 12, right: 12 }} />
+              <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} interval={0} height={44}
+                padding={{ left: 12, right: 12 }}
+                tick={<SemesterTick labels={Object.fromEntries(data.filter(d => STATUS_NOTE[d.status]).map(d => [d.name, STATUS_NOTE[d.status]]))} />} />
               <YAxis domain={[0, 4]} ticks={[0, 1, 2, 3, 4]} stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
               <Tooltip content={<CustomChartTooltip />} />
-              <Line type="monotone" dataKey="gpa" connectNulls={false} stroke="var(--accent)" strokeWidth={2.5} dot={{ r: 4, fill: 'var(--accent)' }} activeDot={{ r: 6 }} isAnimationActive={false} />
+              <Line type="monotone" dataKey="gpa" connectNulls stroke="var(--accent)" strokeWidth={2.5} dot={{ r: 4, fill: 'var(--accent)' }} activeDot={{ r: 6 }} isAnimationActive={false}>
+                <LabelList dataKey="gpa" position="top" offset={10} formatter={v => (v == null ? '' : Number(v).toFixed(2))} fill="var(--text)" fontSize={12} fontWeight={600} />
+              </Line>
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -246,111 +263,9 @@ function DegreeProgressCard({ transcript }) {
   )
 }
 
-function forecastNote(f, minCompletion) {
-  if (f.status === 'predicted') return `${f.completion}% graded · likely ${f.low}–${f.high}%`
-  if (f.status === 'final') return 'All coursework graded'
-  return `${f.completion}% graded · forecast from ${minCompletion}%`
-}
-
-function ForecastSection({ token, onOpenWhatIf }) {
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    if (!token) return
-    let active = true
-    api('/api/student/forecast?semester=spring-2026', token)
-      .then(d => { if (active) setData(d) })
-      .catch(() => { if (active) setData(null) })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [token])
-
-  if (loading) return <PageLoader label="Loading grade forecasts…" />
-
-  const items = data?.items || []
-  const forecastable = items.filter(i => i.forecast.status !== 'no_breakdown')
-  const withoutBreakdown = items.length - forecastable.length
-
-  if (!items.length) {
-    return (
-      <article className="card">
-        <EmptyState
-          icon={<Icons.TrendingUp size={20} />}
-          title="No active grade forecasts"
-          text="Forecasts appear once this term's courses have assessment breakdowns."
-          action={onOpenWhatIf && (
-            <button type="button" className="btn-primary btn-sm" onClick={() => onOpenWhatIf(null)}>
-              Open What-if Planner
-            </button>
-          )}
-        />
-      </article>
-    )
-  }
-
-  const hasPredicted = forecastable.some(i => i.forecast.status === 'predicted')
-
-  return (
-    <article className="card card-flush">
-      <header className="group-head">
-        <h2>Final grade forecast</h2>
-        <span>{hasPredicted ? 'This term · 95% confidence range' : 'This term · final graded scores'}</span>
-      </header>
-      {forecastable.length ? (
-        <ul className="course-list">
-          {forecastable.map(i => {
-            const f = i.forecast
-            const shown = f.status === 'predicted' || f.status === 'final'
-            return (
-              <li key={i.code + i.course} className="course-row">
-                <div className="course-main">
-                  <b>{i.course}</b>
-                  <span>{forecastNote(f, data.min_completion)}</span>
-                </div>
-                {shown ? (
-                  <>
-                    <span className="course-score">{formatScore(f.predicted_score)}</span>
-                    <span className={`grade tint-${gradeTone(f.letter)}`}>{f.letter}</span>
-                  </>
-                ) : (
-                  <span className="grade grade-wide tint-neutral">Not yet</span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <EmptyState
-          icon={<Icons.Sliders size={20} />}
-          title="Assessment breakdowns needed"
-          text={`${withoutBreakdown} ${withoutBreakdown === 1 ? 'course has' : 'courses have'} only a running total from SDU. Add syllabus weights in the What-if Planner to unlock forecasts.`}
-          action={onOpenWhatIf && (
-            <button type="button" className="btn-primary btn-sm" onClick={() => onOpenWhatIf(null)}>
-              Open What-if Planner
-            </button>
-          )}
-        />
-      )}
-      {forecastable.length > 0 && withoutBreakdown > 0 && (
-        <p className="forecast-foot">
-          {withoutBreakdown} {withoutBreakdown === 1 ? 'course has' : 'courses have'} only a running total from SDU.{' '}
-          {onOpenWhatIf ? (
-            <button type="button" className="link-btn" onClick={() => onOpenWhatIf(null)}>
-              Add syllabus weights in What-if Planner
-            </button>
-          ) : (
-            'Enter the assessment breakdown in the What-if Planner to see a forecast.'
-          )}
-        </p>
-      )}
-    </article>
-  )
-}
-
 export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, userId, initialSemester, onOpenWhatIf }) {
   const [semester, setSemester] = useState(initialSemester != null ? String(initialSemester) : null)
-  const [view, setView] = useState('courses') // 'courses' | 'history' | 'forecasts'
+  const [view, setView] = useState('courses') // 'courses' | 'history'
   const [breakdownFor, setBreakdownFor] = useState(null)
   const [pins, togglePinned] = usePins(userId)
   const transcript = sduData.transcript || []
@@ -451,7 +366,6 @@ export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, u
           options={[
             { id: 'courses', label: 'Courses' },
             { id: 'history', label: 'GPA History & Graduation' },
-            { id: 'forecasts', label: 'Grade Forecasts' },
           ]}
         />
         <div className="toolbar-end">
@@ -483,8 +397,6 @@ export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, u
           <GpaTrendCard transcript={transcript} />
           <DegreeProgressCard transcript={transcript} />
         </div>
-      ) : view === 'forecasts' ? (
-        <ForecastSection token={token} onOpenWhatIf={onOpenWhatIf} />
       ) : !visible.length ? (
         <div className="sheet">
           <EmptyState icon={<Icons.Book size={20} />} title="No courses yet" text="Your transcript will appear after the first SDU sync." />

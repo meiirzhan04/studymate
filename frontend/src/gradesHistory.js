@@ -32,13 +32,16 @@ export function semesterSeries(transcript = []) {
   for (let n = first; n <= last; n += 1) {
     const courses = bySemester.get(n) || []
     const gpa = gpaOf(courses)
+    const inProgress = courses.some(isInProgress)
     series.push({
       semester: n,
       name: `Semester ${n}`,
       gpa: round2(gpa),
+      // 'graded' has a GPA point; otherwise the chart labels the semester instead of leaving a silent gap
+      status: gpa != null ? 'graded' : inProgress ? 'in_progress' : courses.length ? 'no_gpa' : 'no_courses',
       gpaCredits: courses.filter(isGpaBearing).reduce((sum, c) => sum + ectsOf(c), 0),
       courses: courses.length,
-      inProgress: courses.some(isInProgress),
+      inProgress,
       academicYear: courses.find(c => c.academic_year)?.academic_year ?? null,
     })
   }
