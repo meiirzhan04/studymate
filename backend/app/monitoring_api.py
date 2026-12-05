@@ -7,7 +7,6 @@ never imports main and nothing existing had to change shape.
     GET  /api/monitoring/alerts     the alert feed
     POST /api/predict/risk          risk + top-3 SHAP reasons for the signed-in student
     POST /api/simulate              "what if I skip N lectures / M practices"
-    GET/PUT/DELETE /api/monitoring/curator   curator e-mail that receives the same alerts
     POST /api/monitoring/notify     send the risk e-mail now (also runs on a schedule)
     GET  /api/monitoring/model      model version and metrics
     GET  /api/teacher/monitoring/students   risk per student in the teacher's scope
@@ -85,13 +84,6 @@ class SimulateResponse(BaseModel):
     fx_courses: list[str] = Field(description="Courses that would pass the 30% absence limit")
     curve: list[SimulationPoint] = Field(description="Risk and GPA after 0..N skipped hours (never improves)")
     message: str = Field(examples=["New predicted GPA: 3.4. Dropout risk: 15%."])
-
-
-class CuratorRequest(BaseModel):
-    email: str = Field(min_length=5, max_length=160, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    name: Optional[str] = Field(default=None, max_length=100)
-    # The student must tick this to copy the advisor on risk e-mails; saving an address alone is not consent
-    consent: bool = False
 
 
 # Wired once by build_router(); module-level so record_current_risk() (called after a sync) can reuse them
@@ -204,7 +196,7 @@ def _signature(triggers: list[dict]) -> str:
 
 
 def send_risk_alert(user_id: str, student_id: str, name: str) -> dict:
-    """E-mail the student (and the curator, only with the student's consent) when there are factual warnings.
+    """E-mail the student when there are factual warnings. Advisors are never copied.
 
     Sends once per set of warnings: the same warnings are not mailed again within the cooldown, while new warnings are."""
     repo = _env["repo"]
@@ -231,13 +223,10 @@ def send_risk_alert(user_id: str, student_id: str, name: str) -> dict:
     recipients = []
     email = repo.get_email_for_user(user_id)
     if email:
-        recipients.append((email, False))
-    curator = store.get_curator(repo, student_id)
-    if curator and prefs["advisor_consent"] and curator["email"].casefold() != (email or "").casefold():
-        recipients.append((curator["email"], True))
+        recipients.append(email)
     sent_to, errors = [], []
-    for address, for_curator in recipients:
-        subject, text, html_body = notify.risk_email(name, result, triggers, for_curator)
+    for address in recipients:
+        subject, text, html_body = notify.risk_email(name, result, triggers)
         ok, reason = (sender(address, subject, text, html_body) if sender is notify.send_resend
                       else sender(address, subject, text))
         (sent_to if ok else errors).append(address if ok else f"{address}: {reason}")
@@ -359,27 +348,6 @@ def build_router(*, repo, current_user: Callable, require_role: Callable, grades
         return mon.simulate(inputs["courses"], inputs["scores"], inputs["trend"], inputs["missed"],
                             req.lectures, req.practices, req.course_code, current_gpa=inputs.get("gpa"),
                             max_hours=req.max_hours)
-
-    @router.get("/api/monitoring/curator")
-    def get_curator(user=student):
-        prefs = repo.get_notification_preferences(user.student_id)
-        curator = store.get_curator(repo, user.student_id) or {"email": None, "name": None}
-        return {**curator, "consent": prefs["advisor_consent"]}
-
-    @router.put("/api/monitoring/curator")
-    def put_curator(req: CuratorRequest, user=student):
-        if not req.consent:
-            raise HTTPException(status_code=422,
-                                detail="Tick the consent box to let StudyMate copy this advisor on your risk e-mails.")
-        store.set_curator(repo, user.student_id, req.email.strip(), req.name)
-        repo.save_notification_preferences(user.student_id, {"advisor_consent": True})
-        return {"ok": True, "email": req.email.strip(), "name": req.name, "consent": True}
-
-    @router.delete("/api/monitoring/curator")
-    def remove_curator(user=student):
-        store.delete_curator(repo, user.student_id)
-        repo.save_notification_preferences(user.student_id, {"advisor_consent": False})
-        return {"ok": True}
 
     @router.post("/api/monitoring/notify")
     def notify_now(user=student):

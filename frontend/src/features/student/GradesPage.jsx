@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api } from '../../services/api.js'
 import { calcGPA, calcCompletedCredits, ectsOf } from '../../gpa.js'
+import { graduationProgress, semesterSeries, yearSeries } from '../../gradesHistory.js'
 import { courseKey, orderByPins } from '../../study.js'
 import { CourseNote, PinToggle, usePins } from '../../StudyTools.jsx'
 import {
-  CREDIT_CATEGORIES, DEGREE_CREDITS, creditBreakdown,
+  DEGREE_CREDITS,
   formatScore, gradeTone, isFailed, isInProgress,
 } from '../../utils/academics.js'
 import { courseTitle } from '../../utils/format.js'
@@ -157,24 +158,19 @@ function BreakdownModal({ token, userId, course, onClose, onOpenWhatIf }) {
   )
 }
 
-function GpaTrendCard({ groups }) {
+function GpaTrendCard({ transcript }) {
   const [scale, setScale] = useState('semesters')
-  const bySemester = groups.filter(g => g.key !== '—' && g.gpa != null)
-  const byYear = Object.values(
-    groups.filter(g => g.key !== '—').reduce((acc, g) => {
-      const year = Math.ceil(Number(g.key) / 2)
-      acc[year] = acc[year] || { year, courses: [] }
-      acc[year].courses.push(...g.courses)
-      return acc
-    }, {})
-  )
-    .map(y => ({ name: `Year ${y.year}`, gpa: calcGPA(y.courses) }))
-    .filter(y => y.gpa != null)
-    .map(y => ({ ...y, gpa: Math.round(y.gpa * 100) / 100 }))
-  const data = scale === 'years' ? byYear : bySemester
+  const semesters = useMemo(() => semesterSeries(transcript), [transcript])
+  const years = useMemo(() => yearSeries(transcript).map(y => ({
+    ...y,
+    name: y.provisional ? `${y.name} (provisional)` : y.name,
+  })), [transcript])
+  const cumulative = useMemo(() => calcGPA(transcript), [transcript])
+  const data = scale === 'years' ? years : semesters
+  const hasGpa = data.some(d => d.gpa != null)
 
   return (
-    <article className="card">
+    <article className="card grades-card">
       <header className="card-head">
         <h2>GPA history</h2>
         <Segmented
@@ -184,49 +180,68 @@ function GpaTrendCard({ groups }) {
           onChange={setScale}
         />
       </header>
-      {data.length ? (
-        <div style={{ width: '100%', height: 260 }}>
+      <p className="muted" style={{ margin: '0 0 12px' }}>
+        {scale === 'years'
+          ? 'Year GPA is weighted by ECTS across all graded courses in that academic year.'
+          : 'Semester GPA is weighted by ECTS. Semesters without grades stay in place as gaps.'}
+      </p>
+      {hasGpa ? (
+        <div className="grades-chart">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 12, right: 16, left: -24, bottom: 0 }}>
+            <LineChart data={data} margin={{ top: 12, right: 28, left: -24, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
+              <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} interval={0} padding={{ left: 12, right: 12 }} />
               <YAxis domain={[0, 4]} ticks={[0, 1, 2, 3, 4]} stroke="var(--text-muted)" fontSize={12} tickLine={false} axisLine={false} />
               <Tooltip content={<CustomChartTooltip />} />
-              <Line type="monotone" dataKey="gpa" stroke="var(--accent)" strokeWidth={2.5} dot={{ r: 4, fill: 'var(--accent)' }} activeDot={{ r: 6 }} isAnimationActive={false} />
+              <Line type="monotone" dataKey="gpa" connectNulls={false} stroke="var(--accent)" strokeWidth={2.5} dot={{ r: 4, fill: 'var(--accent)' }} activeDot={{ r: 6 }} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>
       ) : (
         <EmptyState title="No graded semesters yet" />
       )}
+      <footer className="grades-foot">
+        <span>Cumulative GPA</span>
+        <strong className="tabular">{cumulative == null ? '—' : cumulative.toFixed(2)}</strong>
+        <span className="muted">Across all graded courses, weighted by ECTS.</span>
+      </footer>
     </article>
   )
 }
 
 function DegreeProgressCard({ transcript }) {
-  const earned = calcCompletedCredits(transcript)
-  const pctDone = Math.min(100, Math.round((earned / DEGREE_CREDITS) * 1000) / 10)
-  const totals = creditBreakdown(transcript)
-  const rows = [...CREDIT_CATEGORIES.map(c => ({ label: c.label, value: totals[c.id] })), { label: 'Other', value: totals.other }]
-    .filter(r => r.value > 0)
+  const g = useMemo(() => graduationProgress(transcript), [transcript])
+  const share = value => `${Math.min(100, (value / g.required) * 100)}%`
 
   return (
-    <article className="card">
+    <article className="card grades-card">
       <header className="card-head">
         <h2>Graduation progress</h2>
-        <span className="muted tabular">{earned} / {DEGREE_CREDITS} ECTS</span>
+        <span className="muted tabular">{g.required} ECTS required</span>
       </header>
-      <div className="metric-value">{pctDone}%</div>
-      <div style={{ marginTop: 12 }}><ProgressBar pct={pctDone} label="Graduation progress" /></div>
-      <dl className="kv" style={{ marginTop: 18 }}>
-        {rows.map(r => (
-          <div key={r.label}>
-            <dt>{r.label}</dt>
-            <dd className="tabular">{r.value} ECTS</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="footnote">Grouped by course-code prefix. SDU does not mark courses as major or minor.</p>
+      <div className="grad-hero">
+        <div className="metric-value">{g.progressPct}%</div>
+        <span className="muted">graduation complete</span>
+      </div>
+      <div style={{ marginTop: 12 }}><ProgressBar pct={g.progressPct} label="Graduation progress" /></div>
+      <div className="grad-stats">
+        <div className="grad-stat"><span className="muted">Completed credits</span><strong className="tabular">{g.completed} ECTS</strong></div>
+        <div className="grad-stat"><span className="muted">Credits in progress</span><strong className="tabular">{g.inProgress} ECTS</strong></div>
+        <div className="grad-stat"><span className="muted">Remaining credits</span><strong className="tabular">{g.remaining} ECTS</strong></div>
+      </div>
+      <div className="grad-projection">
+        <div className="grad-projection-head">
+          <span>After completing current courses</span>
+          <strong className="tabular">{g.projectedPct}%</strong>
+        </div>
+        <div className="grad-stack" role="img" aria-label={`Completed ${g.completed}, in progress ${g.inProgress}, remaining ${g.projectedRemaining} ECTS`}>
+          <span className="grad-seg grad-seg-done" style={{ width: share(g.completed) }} />
+          <span className="grad-seg grad-seg-progress" style={{ width: share(g.inProgress) }} />
+        </div>
+        <p className="muted tabular" style={{ margin: '8px 0 0' }}>
+          {g.projectedRemaining} ECTS remaining after current courses
+        </p>
+      </div>
     </article>
   )
 }
@@ -464,8 +479,8 @@ export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, u
 
       <div role="tabpanel">
       {view === 'history' ? (
-        <div className="split-wide">
-          <GpaTrendCard groups={groups} />
+        <div className="grades-history">
+          <GpaTrendCard transcript={transcript} />
           <DegreeProgressCard transcript={transcript} />
         </div>
       ) : view === 'forecasts' ? (

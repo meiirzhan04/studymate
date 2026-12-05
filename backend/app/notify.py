@@ -58,18 +58,14 @@ def send_resend(to_email: str, subject: str, text: str, html_body: str | None = 
     return False, f"Resend error {resp.status_code}: {resp.text[:150]}"
 
 
-def risk_email(name: str, result: dict, warnings: list[dict], for_curator: bool = False) -> tuple[str, str, str]:
+def risk_email(name: str, result: dict, warnings: list[dict]) -> tuple[str, str, str]:
     """(subject, text, html) listing the factual warnings (attendance, grades, goals, deadlines)."""
     who = name or "the student"
     count = len(warnings)
-    subject = (f"StudyMate: {who} has {count} academic warning{'s' if count != 1 else ''}" if for_curator
-               else f"StudyMate: {count} academic warning{'s' if count != 1 else ''} for you")
-    intro = (f"{who} has academic warnings that may need support."
-             if for_curator else f"Hi {who}, StudyMate found academic warnings that need your attention.")
+    subject = f"StudyMate: {count} academic warning{'s' if count != 1 else ''} for you"
+    intro = f"Hi {who}, StudyMate found academic warnings that need your attention."
     lines = [intro, "", "Warnings:"] + [f"- {w['title']}: {w['detail']}" for w in warnings[:6]]
-    lines += ["", f"Predicted GPA: {result['predicted_gpa']:.1f}.",
-              "Open Academic Risk in StudyMate for details." if not for_curator
-              else "Please reach out to the student to plan support."]
+    lines += ["", f"Predicted GPA: {result['predicted_gpa']:.1f}.", "Open Academic Risk in StudyMate for details."]
     text = "\n".join(lines)
     alert_items = "".join(f"<li><b>{html.escape(w['title'])}</b>: {html.escape(w['detail'])}</li>" for w in warnings[:6])
     body = (f"<p>{html.escape(intro)}</p><p><b>Warnings</b></p><ul>{alert_items}</ul>"

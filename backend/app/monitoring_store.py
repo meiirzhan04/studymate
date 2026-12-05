@@ -1,7 +1,6 @@
 """Tables added for the monitoring features (kept apart from the original schema).
 
 attendance_log   one row per class hour read from the SDU journal; `pending` = "Not submitted"
-curators         optional curator contact per student, used by the risk e-mail alerts
 risk_alert_log   when a risk e-mail was last sent, so nobody is mailed twice a day
 risk_history     predicted risk/GPA after each check, so the risk trend can be drawn over time
 
@@ -20,11 +19,6 @@ CREATE TABLE IF NOT EXISTS attendance_log (
     session_date TEXT NOT NULL,
     status TEXT NOT NULL,
     PRIMARY KEY (student_id, course_code, session_date)
-);
-CREATE TABLE IF NOT EXISTS curators (
-    student_id TEXT PRIMARY KEY,
-    name TEXT,
-    email TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS risk_alert_log (
     student_id TEXT PRIMARY KEY,
@@ -95,30 +89,6 @@ def attendance_log(repo, student_id: str) -> list[dict]:
         return [dict(r) for r in db.execute(
             "SELECT course_code, session_date, status FROM attendance_log WHERE student_id = ? "
             "ORDER BY course_code, session_date", (student_id,))]
-
-
-# ─── curators ──────────────────────────────────────────────────────
-
-def set_curator(repo, student_id: str, email: str, name: Optional[str] = None) -> None:
-    ensure(repo)
-    with repo.connect() as db:
-        db.execute("DELETE FROM curators WHERE student_id = ?", (student_id,))
-        db.execute("INSERT INTO curators (student_id, name, email) VALUES (?, ?, ?)", (student_id, name, email))
-        db.commit()
-
-
-def get_curator(repo, student_id: str) -> Optional[dict]:
-    ensure(repo)
-    with repo.connect() as db:
-        row = db.execute("SELECT name, email FROM curators WHERE student_id = ?", (student_id,)).fetchone()
-        return dict(row) if row else None
-
-
-def delete_curator(repo, student_id: str) -> None:
-    ensure(repo)
-    with repo.connect() as db:
-        db.execute("DELETE FROM curators WHERE student_id = ?", (student_id,))
-        db.commit()
 
 
 # ─── alert log + risk history ──────────────────────────────────────

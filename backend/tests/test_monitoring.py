@@ -142,20 +142,18 @@ def test_teacher_sees_risk_per_student_in_scope():
 
 # ─── Stage 4: e-mail alerts ────────────────────────────────────────
 
-def test_curator_email_roundtrip():
+def test_advisor_endpoints_are_removed():
     tok = token()
-    # An advisor address is only saved with the student's explicit consent
-    assert client.put("/api/monitoring/curator", json={"email": "curator@sdu.edu.kz", "name": "Dr. Aidos"}, headers=auth(tok)).status_code == 422
-    assert client.put("/api/monitoring/curator", json={"email": "curator@sdu.edu.kz", "name": "Dr. Aidos", "consent": True},
-                      headers=auth(tok)).status_code == 200
-    assert client.get("/api/monitoring/curator", headers=auth(tok)).json()["email"] == "curator@sdu.edu.kz"
-    assert client.put("/api/monitoring/curator", json={"email": "nope", "consent": True}, headers=auth(tok)).status_code == 422
-    client.delete("/api/monitoring/curator", headers=auth(tok))
-    assert client.get("/api/monitoring/curator", headers=auth(tok)).json()["email"] is None
+    # 404 without frontend/dist, or HTML from the SPA fallback when frontend/dist exists (never advisor JSON)
+    get_res = client.get("/api/monitoring/curator", headers=auth(tok))
+    assert get_res.status_code == 404 or "application/json" not in get_res.headers.get("content-type", "")
+    assert client.put("/api/monitoring/curator", json={"email": "curator@sdu.edu.kz", "consent": True},
+                      headers=auth(tok)).status_code in (404, 405)
+    assert client.delete("/api/monitoring/curator", headers=auth(tok)).status_code in (404, 405)
 
 
 @pytest.mark.parametrize("use_resend", [True, False])
-def test_high_risk_sends_email_to_student_and_curator_once(monkeypatch, no_real_email, use_resend):
+def test_high_risk_sends_email_to_student_only_once(monkeypatch, no_real_email, use_resend):
     sent = []
     if use_resend:
         monkeypatch.setenv("RESEND_API_KEY", "re_test")
@@ -174,15 +172,19 @@ def test_high_risk_sends_email_to_student_and_curator_once(monkeypatch, no_real_
     monkeypatch.setattr(monitoring_api, "student_inputs", lambda uid, sid: {
         "courses": bad, "scores": [48], "graded": [{"code": "X1", "name": "Course X", "score": 48}], "trend": -4, "missed": 3, "has_data": True, "source": "test",
         "features": mon.build_features(bad, [48], -4, 3)})
-    monitoring_store.set_curator(repo, me["student_id"], "curator@sdu.edu.kz")
-    repo.save_notification_preferences(me["student_id"], {"advisor_consent": True})
+    # A stale advisor row left in the database must never receive student warnings
+    with repo.connect() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS curators (student_id TEXT PRIMARY KEY, name TEXT, email TEXT NOT NULL)")
+        db.execute("DELETE FROM curators WHERE student_id = ?", (me["student_id"],))
+        db.execute("INSERT INTO curators (student_id, name, email) VALUES (?, ?, ?)", (me["student_id"], "Adv", "curator@sdu.edu.kz"))
+        db.commit()
     first = monitoring_api.send_risk_alert(me["id"], me["student_id"], me["name"])
     again = monitoring_api.send_risk_alert(me["id"], me["student_id"], me["name"])
     if not use_resend:
         sent = [(address, subject) for _, address, subject in no_real_email]
-    assert first["sent"] and "curator@sdu.edu.kz" in first["to"] and len(first["to"]) == 2
+    assert first["sent"] and "curator@sdu.edu.kz" not in first["to"] and len(first["to"]) == 1
     assert not again["sent"] and again["reason"] == "These warnings were already e-mailed recently."   # no spam inside the cool-down
-    assert [s[0] for s in sent].count("curator@sdu.edu.kz") == 1
+    assert all(address != "curator@sdu.edu.kz" for address, _ in sent)
 
 
 def test_low_risk_sends_nothing(monkeypatch):
@@ -468,20 +470,3 @@ def test_a_missed_hour_in_any_course_moves_the_overall_risk_at_once():
     assert sim["curve"][1]["risk"] > sim["curve"][0]["risk"]                              # the very first hour counts
     assert sim["curve"][3]["risk"] > sim["curve"][0]["risk"]
     assert all(p["predicted_gpa"] == sim["curve"][0]["predicted_gpa"] for p in sim["curve"])   # absences never lower the grade-based GPA
-
-
-def test_advisor_is_not_copied_without_consent(monkeypatch, no_real_email):
-    monkeypatch.setenv("ALERTS_ENABLED", "1")
-    tok = client.post("/api/sdu/demo-connect", json={}).json()["access_token"]
-    me = client.get("/api/me", headers=auth(tok)).json()
-    with repo.connect() as db:
-        db.execute("DELETE FROM risk_alert_log WHERE student_id = ?", (me["student_id"],))
-    bad = [{**COURSES[0], "absent": 11, "pending": 3}]
-    monkeypatch.setattr(monitoring_api, "student_inputs", lambda uid, sid: {
-        "courses": bad, "scores": [48], "graded": [{"code": "X1", "name": "Course X", "score": 48}], "trend": -4, "missed": 3, "has_data": True, "source": "test",
-        "features": mon.build_features(bad, [48], -4, 3)})
-    monitoring_store.set_curator(repo, me["student_id"], "advisor-no-consent@sdu.edu.kz")
-    repo.save_notification_preferences(me["student_id"], {"advisor_consent": False})
-    out = monitoring_api.send_risk_alert(me["id"], me["student_id"], me["name"])
-    assert "advisor-no-consent@sdu.edu.kz" not in out.get("to", [])
-    monitoring_store.delete_curator(repo, me["student_id"])

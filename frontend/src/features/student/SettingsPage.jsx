@@ -4,12 +4,14 @@ import { initials } from '../../utils/format.js'
 import { Icons } from '../../components/ui/Icons.jsx'
 import { Status } from '../../components/ui/Primitives.jsx'
 import { SetPasswordModal } from '../auth/SetPasswordModal.jsx'
+import { NotificationSettings } from './NotificationSettings.jsx'
 
 const SETTINGS_NAV = [
   { id: 'profile',    label: 'Profile',            icon: Icons.User },
   { id: 'accounts',   label: 'Connected Accounts', icon: Icons.GraduationCap },
   { id: 'security',   label: 'Security',           icon: Icons.Lock },
   { id: 'appearance', label: 'Appearance',         icon: Icons.Sun },
+  { id: 'notifications', label: 'Notifications',   icon: Icons.Bell },
 ]
 
 export function SettingsPage({
@@ -27,7 +29,7 @@ export function SettingsPage({
   theme,
   setTheme,
 }) {
-  const [section, setSection] = useState('profile') // 'profile' | 'accounts' | 'security' | 'appearance'
+  const [section, setSection] = useState('profile') // 'profile' | 'accounts' | 'security' | 'appearance' | 'notifications'
   const [showPassword, setShowPassword] = useState(false)
   const [nameInput, setNameInput] = useState(user?.name || '')
   const [savingName, setSavingName] = useState(false)
@@ -270,6 +272,8 @@ export function SettingsPage({
               </div>
             </section>
           )}
+
+          {section === 'notifications' && <NotificationSettings token={token} />}
         </div>
       </div>
 

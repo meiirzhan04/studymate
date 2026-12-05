@@ -1,4 +1,4 @@
-"""Notifications: read/unread/delete persistence, student ownership, preferences, advisor consent and e-mail switch."""
+"""Notifications: read/unread/delete persistence, student ownership, preferences and the e-mail switch."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -99,40 +99,14 @@ def test_categories_not_switchable_still_create_notifications(student):
     client.put("/api/student/notification-preferences", headers=h, json={"goals": True, "grades": True})
 
 
-def test_preferences_default_to_on_and_consent_to_off(student):
+def test_preferences_default_to_on(student):
     h = student["headers"]
     prefs = client.get("/api/student/notification-preferences", headers=h).json()
-    assert prefs["email"] is True and prefs["attendance"] is True and prefs["advisor_consent"] is False
+    assert prefs == {"attendance": True, "grades": True, "deadlines": True, "goals": True, "email": True}
 
 
-def test_advisor_email_needs_explicit_consent(student):
+def test_advisor_copy_is_not_an_option_anymore(student):
     h = student["headers"]
-    client.delete("/api/monitoring/curator", headers=h)
-    refused = client.put("/api/monitoring/curator", headers=h,
-                         json={"email": "advisor@sdu.edu.kz", "name": "Advisor"})
-    assert refused.status_code == 422
-    assert client.get("/api/monitoring/curator", headers=h).json()["email"] is None
-
-    ok = client.put("/api/monitoring/curator", headers=h,
-                    json={"email": "advisor@sdu.edu.kz", "name": "Advisor", "consent": True})
-    assert ok.status_code == 200
-    info = client.get("/api/monitoring/curator", headers=h).json()
-    assert info["email"] == "advisor@sdu.edu.kz" and info["consent"] is True
-
-    client.delete("/api/monitoring/curator", headers=h)
-    assert client.get("/api/monitoring/curator", headers=h).json()["consent"] is False
-
-
-def test_turning_email_off_blocks_risk_email_with_a_reason(student, monkeypatch):
-    h = student["headers"]
-    failing = [{"code": "X1", "name": "Course X", "hours": 45, "present": 20, "absent": 0, "permitted": 0, "pending": 0, "remaining": 25}]
-    monkeypatch.setattr(monitoring_api, "student_inputs", lambda uid, sid: {       # a grade under the benchmark: a real warning
-        "courses": failing, "scores": [40], "graded": [{"code": "X1", "name": "Course X", "score": 40}], "trend": 0,
-        "missed": 0, "has_data": True, "source": "test", "features": {}})
-    client.put("/api/student/notification-preferences", headers=h, json={"email": False})
-    try:
-        result = monitoring_api.send_risk_alert(student["uid"], student["sid"], student["name"])
-        assert result["sent"] is False
-        assert "turned off" in result["reason"]
-    finally:
-        client.put("/api/student/notification-preferences", headers=h, json={"email": True})
+    get_res = client.get("/api/monitoring/curator", headers=h)
+    assert get_res.status_code == 404 or "application/json" not in get_res.headers.get("content-type", "")
+    assert "advisor_consent" not in client.get("/api/student/notification-preferences", headers=h).json()
