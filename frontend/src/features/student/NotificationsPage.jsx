@@ -10,170 +10,6 @@ import {
   selectionState, toggleSelectAll,
 } from '../../notifications.js'
 
-<<<<<<< ours
-const PREF_ROWS = [
-  { key: 'attendance', label: 'Attendance warnings', hint: 'Courses whose confirmed absence rate needs attention.' },
-  { key: 'grades', label: 'Grade warnings', hint: 'Low grades and grade updates from SDU.' },
-  { key: 'deadlines', label: 'Deadline reminders', hint: 'Assignments that were due and are not submitted.' },
-  { key: 'goals', label: 'Academic goal notifications', hint: 'Goals that are behind pace or no longer reachable.' },
-]
-
-const EMAIL_ROW = { key: 'email', label: 'Email delivery', hint: 'Academic warnings (attendance, grades, goals, deadlines) by email. Turning this off stops all warning emails, including manual ones.' }
-
-/* ─── Preferences: categories, e-mail delivery, optional advisor copy ── */
-
-function NotificationPreferences({ token, onNotice }) {
-  const [prefs, setPrefs] = useState(null)
-  const [advisor, setAdvisor] = useState({ email: '', saved: '', consent: false })
-  const [advisorMsg, setAdvisorMsg] = useState({ text: '', ok: true })
-  const [sendState, setSendState] = useState({ busy: false, text: '', ok: false })
-
-  useEffect(() => {
-    api('/api/student/notification-preferences', token).then(setPrefs).catch(() => setPrefs({}))
-    api('/api/monitoring/curator', token).then(c => {
-      setAdvisor({ email: c.email || '', saved: c.email || '', consent: !!c.consent })
-    }).catch(() => {})
-  }, [token])
-
-  const toggle = async key => {
-    if (!prefs) return
-    const next = !prefs[key]
-    setPrefs({ ...prefs, [key]: next })
-    try {
-      const saved = await api('/api/student/notification-preferences', token, {
-        method: 'PUT', body: JSON.stringify({ [key]: next }),
-      })
-      setPrefs(saved)
-    } catch (e) {
-      setPrefs({ ...prefs, [key]: !next })
-      onNotice({ ok: false, text: `Could not save ${key} preference: ${e.message}` })
-    }
-  }
-
-  const saveAdvisor = async e => {
-    e.preventDefault()
-    setAdvisorMsg({ text: '', ok: true })
-    try {
-      if (!advisor.email.trim()) {
-        await api('/api/monitoring/curator', token, { method: 'DELETE' })
-        setAdvisor({ email: '', saved: '', consent: false })
-        setAdvisorMsg({ text: 'Advisor copy removed.', ok: true })
-        return
-      }
-      await api('/api/monitoring/curator', token, {
-        method: 'PUT', body: JSON.stringify({ email: advisor.email.trim(), consent: true }),
-      })
-      setAdvisor({ email: advisor.email.trim(), saved: advisor.email.trim(), consent: true })
-      setAdvisorMsg({ text: 'Advisor will be copied on warning emails.', ok: true })
-    } catch (err) {
-      setAdvisorMsg({ text: err.message, ok: false })
-    }
-  }
-
-  const removeAdvisor = async () => {
-    try {
-      await api('/api/monitoring/curator', token, { method: 'DELETE' })
-      setAdvisor({ email: '', saved: '', consent: false })
-      setAdvisorMsg({ text: 'Advisor copy removed.', ok: true })
-    } catch (err) {
-      setAdvisorMsg({ text: err.message, ok: false })
-    }
-  }
-
-  const sendNow = async () => {
-    setSendState({ busy: true, text: '', ok: false })
-    try {
-      const r = await api('/api/monitoring/notify', token, { method: 'POST' })
-      if (r.sent) {
-        setSendState({ busy: false, ok: true, text: `Risk summary sent to ${r.to.join(', ')}.` })
-      } else {
-        setSendState({ busy: false, ok: false, text: `Not sent: ${r.reason || 'delivery failed'}` })
-      }
-    } catch (e) {
-      setSendState({ busy: false, ok: false, text: `Not sent: ${e.message}` })
-    }
-  }
-
-  // With an address: needs the consent box. Without one: only Save-as-removal, and only when something is saved.
-  const hasAddress = advisor.email.trim() !== ''
-  const canSaveAdvisor = hasAddress ? advisor.consent : !!advisor.saved
-
-  return (
-    <section className="inbox-prefs" aria-labelledby="inbox-prefs-title">
-      <h2 id="inbox-prefs-title">Notification preferences</h2>
-      <p className="muted inbox-prefs-lede">Choose which academic updates reach your inbox and whether StudyMate emails you.</p>
-
-      <ul className="inbox-pref-list">
-        {PREF_ROWS.concat(EMAIL_ROW).map(row => (
-          <li key={row.key}>
-            <div>
-              <b>{row.label}</b>
-              <small className="muted">{row.hint}</small>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={!!prefs?.[row.key]}
-              aria-label={row.label}
-              className={`inbox-switch ${prefs?.[row.key] ? 'on' : ''}`}
-              disabled={!prefs}
-              onClick={() => toggle(row.key)}
-            >
-              <span />
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      <div className="inbox-advisor">
-        <h3>Advisor or curator copy <span className="muted">(optional)</span></h3>
-        <p className="muted">Only sent when you tick the consent box. Saving an address alone does not share your alerts.</p>
-        <form onSubmit={saveAdvisor} className="inbox-advisor-form">
-          <label htmlFor="advisor-email">Advisor email</label>
-          <input
-            id="advisor-email"
-            className="input"
-            type="email"
-            placeholder="advisor@sdu.edu.kz"
-            value={advisor.email}
-            onChange={e => setAdvisor({ ...advisor, email: e.target.value })}
-          />
-          <label className="inbox-consent">
-            <input
-              type="checkbox"
-              checked={advisor.consent}
-              onChange={e => setAdvisor({ ...advisor, consent: e.target.checked })}
-            />
-            I agree that StudyMate may copy this advisor on my academic warning emails.
-          </label>
-          <div className="inbox-advisor-actions">
-            <button type="submit" className="btn-primary btn-sm" disabled={!canSaveAdvisor}>
-              Save advisor
-            </button>
-            {advisor.saved && (
-              <button type="button" className="btn-ghost btn-sm" onClick={removeAdvisor}>Remove</button>
-            )}
-          </div>
-          {advisorMsg.text && (
-            <small className={advisorMsg.ok ? 'tone-success' : 'tone-danger'} role="status">{advisorMsg.text}</small>
-          )}
-        </form>
-      </div>
-
-      <div className="inbox-send">
-        <button type="button" className="btn-ghost btn-sm" onClick={sendNow} disabled={sendState.busy}>
-          <Icons.Mail size={14} /> {sendState.busy ? 'Sending…' : 'Send my warnings now'}
-        </button>
-        {sendState.text && (
-          <small className={sendState.ok ? 'tone-success' : 'tone-danger'} role="status">{sendState.text}</small>
-        )}
-      </div>
-    </section>
-  )
-}
-
-=======
->>>>>>> theirs
 /* ─── Inbox ──────────────────────────────────────────────────────── */
 
 function InboxRow({ n, open, selected, onToggleOpen, onToggleSelect, onSelectTab }) {
@@ -208,26 +44,11 @@ function InboxRow({ n, open, selected, onToggleOpen, onToggleSelect, onSelectTab
       {open && (
         <div className="inbox-detail">
           <p>{n.detail}</p>
-<<<<<<< ours
-          {(target || n.course) && (
-            <div className="inbox-detail-actions">
-              {target && (
-                <button type="button" className="link-btn" onClick={() => onSelectTab?.(target.tab)}>
-                  {target.label}
-                </button>
-              )}
-              {n.course && (
-                <a className="link-btn" href={`mailto:advisor@sdu.edu.kz?subject=Regarding ${encodeURIComponent(n.course)}`}>
-                  Contact advisor
-                </a>
-              )}
-=======
           {target && (
             <div className="inbox-detail-actions">
               <button type="button" className="link-btn" onClick={() => onSelectTab?.(target.tab)}>
                 {target.label}
               </button>
->>>>>>> theirs
             </div>
           )}
         </div>
@@ -403,10 +224,6 @@ export function NotificationsPage({ token, onUnreadChange, onSelectTab }) {
         )}
       </div>
 
-<<<<<<< ours
-      <NotificationPreferences token={token} onNotice={setNotice} />
-=======
->>>>>>> theirs
     </div>
   )
 }

@@ -108,17 +108,6 @@ def last_signature(repo, student_id: str) -> Optional[str]:
         return row["signature"] if row else None
 
 
-<<<<<<< ours
-def last_signature(repo, student_id: str) -> Optional[str]:
-    """The set of warnings that the last e-mail reported (see monitoring_api.factual_triggers)."""
-    ensure(repo)
-    with repo.connect() as db:
-        row = db.execute("SELECT signature FROM risk_alert_signatures WHERE student_id = ?", (student_id,)).fetchone()
-        return row["signature"] if row else None
-
-
-=======
->>>>>>> theirs
 def record_alert(repo, student_id: str, risk: float, signature: Optional[str] = None) -> None:
     ensure(repo)
     with repo.connect() as db:

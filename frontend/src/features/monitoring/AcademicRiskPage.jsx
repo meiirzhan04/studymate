@@ -1,15 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import {
-<<<<<<< ours
-  Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts'
-import {
-  RISK_TABS, attendanceFactors, attendanceRisk, attendanceTrend, deadlineFactors, deadlinePriority,
-  freshnessLines, gradeFactors, gradeRisk, latestTimestamp, nearestDeadlines, remainingLabel,
-} from '../../academicRisk.js'
-import { Icons } from '../../components/ui/Icons.jsx'
-import { EmptyState, PageLoader, Pill, ProgressBar, Status } from '../../components/ui/Primitives.jsx'
-=======
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import {
@@ -18,7 +8,6 @@ import {
 } from '../../academicRisk.js'
 import { Icons } from '../../components/ui/Icons.jsx'
 import { EmptyState, PageLoader, Pill, ProgressBar, Segmented, Status } from '../../components/ui/Primitives.jsx'
->>>>>>> theirs
 import { SduOnboardCard } from '../auth/SduOnboardCard.jsx'
 import { fmtNum } from '../../utils/format.js'
 
@@ -51,23 +40,15 @@ function useGoals(api, token, version) {
   return state
 }
 
-<<<<<<< ours
-function FactorColumn({ title, items, kind }) {
-=======
 // count: how many courses (or deadlines) are affected. It is never the number of messages below.
 // awaiting: courses that have no current grade yet. They are information, not a risk, so they are neutral.
 function FactorColumn({ title, items, kind, count = 0, awaiting = 0 }) {
->>>>>>> theirs
   const Icon = kind === 'attention' ? Icons.AlertTriangle : Icons.CheckCircle
   return (
     <div className="ar-factor-col">
       <h3 className={`ar-factor-head ar-factor-head-${kind}`}>
         <Icon size={14} /> {title}
-<<<<<<< ours
-        {items.length > 0 && <span className="count-pill">{items.length}</span>}
-=======
         {count > 0 && <span className="count-pill">{count}</span>}
->>>>>>> theirs
       </h3>
       {items.length ? (
         <ul className="ar-factor-list">
@@ -78,10 +59,6 @@ function FactorColumn({ title, items, kind, count = 0, awaiting = 0 }) {
             </li>
           ))}
         </ul>
-<<<<<<< ours
-      ) : (
-        <p className="muted ar-factor-empty">{kind === 'attention' ? 'Nothing needs attention here.' : 'No verified positive indicators yet.'}</p>
-=======
       ) : kind === 'attention' ? (
         awaiting > 0 ? (
           <p className="muted ar-factor-empty ar-awaiting"><Icons.Clock size={14} /> Awaiting current grades</p>
@@ -90,25 +67,16 @@ function FactorColumn({ title, items, kind, count = 0, awaiting = 0 }) {
         )
       ) : (
         <p className="muted ar-factor-empty">No verified positive indicators yet.</p>
->>>>>>> theirs
       )}
     </div>
   )
 }
 
-<<<<<<< ours
-function FactorRow({ attention, safe }) {
-  return (
-    <div className="ar-factors">
-      <FactorColumn title="Needs attention" items={attention} kind="attention" />
-      <FactorColumn title="Keeping you safe" items={safe} kind="safe" />
-=======
 function FactorRow({ attention, safe, attentionCount, awaiting }) {
   return (
     <div className="ar-factors">
       <FactorColumn title="Needs attention" items={attention} kind="attention" count={attentionCount} awaiting={awaiting} />
       <FactorColumn title="Keeping you safe" items={safe} kind="safe" count={safe.length} />
->>>>>>> theirs
     </div>
   )
 }
@@ -126,8 +94,6 @@ function GradeTab({ model, scholarshipRelevant }) {
     )
   }
   if (model.mode === 'clear') {
-<<<<<<< ours
-=======
     // Missing grades are not risks: they get a neutral waiting state, not a warning
     if (model.awaiting) {
       return (
@@ -138,16 +104,11 @@ function GradeTab({ model, scholarshipRelevant }) {
         />
       )
     }
->>>>>>> theirs
     return (
       <EmptyState
         icon={<Icons.CheckCircle size={20} />}
         title="No course needs attention right now"
-<<<<<<< ours
-        text={model.awaiting ? `${model.awaiting} ${model.awaiting === 1 ? 'course is' : 'courses are'} still awaiting current grades.` : 'Every current grade is at or above the thresholds.'}
-=======
         text="Every current grade is at or above the thresholds."
->>>>>>> theirs
       />
     )
   }
@@ -189,12 +150,6 @@ function GradeTab({ model, scholarshipRelevant }) {
         Academic benchmarks: 50% passing, 70% and 90% for reference. Courses with your own target are compared with that target.
       </p>
     </>
-<<<<<<< ours
-  )
-}
-
-/* ─── Attendance Risk ────────────────────────────────────────────── */
-=======
   )
 }
 
@@ -229,28 +184,8 @@ function AbsenceTrendCard({ rows, now }) {
   const label = { increasing: 'Increasing', improving: 'Improving', stable: 'Stable' }
   const changeTone = !trend ? 'neutral' : trend.change > 0 ? 'danger' : trend.change < 0 ? 'success' : 'neutral'
   const data = trend ? trend.weeks.map(w => ({ ...w, name: fmtWeek(w.start) })) : []
->>>>>>> theirs
 
-function TrendBlock({ trend }) {
-  if (!trend) return null
-  const label = { increasing: 'Increasing', improving: 'Improving', stable: 'Stable' }[trend.trend]
-  const tone = trend.trend === 'increasing' ? 'danger' : trend.trend === 'improving' ? 'success' : 'neutral'
   return (
-<<<<<<< ours
-    <section className="ar-trend" aria-label="Attendance trend over the last three completed weeks">
-      <div className="ar-trend-head">
-        <span>Weekly absence trend</span>
-        <Status tone={tone}>{label}</Status>
-      </div>
-      <ol className="ar-trend-weeks">
-        {trend.weeks.map(w => (
-          <li key={w.start}>
-            <span className="muted">Week of {w.start.slice(5)}</span>
-            <b className="tabular">{fmtNum(w.pct)}%</b>
-          </li>
-        ))}
-      </ol>
-=======
     <section className="ar-trend" aria-label="Absence trend">
       <div className="ar-trend-controls">
         <div className="ar-trend-head">
@@ -306,16 +241,11 @@ function TrendBlock({ trend }) {
         Weekly rate = confirmed absent sessions ÷ evaluated sessions. Unmarked and upcoming sessions are excluded; excused sessions are not counted as absent.
         {trend?.latestMark && <> Latest marked session: {fmtWeek(trend.latestMark)}.</>}
       </p>
->>>>>>> theirs
     </section>
   )
 }
 
-<<<<<<< ours
-function AttendanceTab({ model, trend, onSelectTab }) {
-=======
 function AttendanceTab({ model, rows, now, onSelectTab }) {
->>>>>>> theirs
   if (model.mode === 'clear') {
     return (
       <EmptyState
@@ -360,11 +290,7 @@ function AttendanceTab({ model, rows, now, onSelectTab }) {
       {model.mode === 'watch' && (
         <p className="ar-note">No course is above 23%. The two highest confirmed absence rates are shown.</p>
       )}
-<<<<<<< ours
-      <TrendBlock trend={trend} />
-=======
       <AbsenceTrendCard rows={rows} now={now} />
->>>>>>> theirs
     </>
   )
 }
@@ -451,31 +377,6 @@ export function AcademicRiskPage({
   const sync = useCallback(async () => {
     await onSync?.()
   }, [onSync])
-<<<<<<< ours
-
-  if (!sduStatus?.connected) return <SduOnboardCard onConnect={onConnect} />
-  if (goals.loading || (sduData?.attendance == null && !sduData?.attendanceIssue)) {
-    return <PageLoader label="Checking your academic risk…" />
-  }
-
-  const scholarshipRelevant = SCHOLARSHIP_CONTEXT_AVAILABLE
-  const gradeModel = gradeRisk(goals.courses, { scholarshipRelevant })
-  const attendanceModel = attendanceRisk(sduData?.attendance || [])
-  const trend = attendanceTrend(sduData?.attendance || [])
-  const deadlineModel = nearestDeadlines(deadlines?.data?.upcoming || [], now)
-  // Real timestamps only: the SDU sync time, and the newest per-row attendance update time
-  const freshness = freshnessLines({
-    sduSyncedAt: sduStatus?.updated_at,
-    attendanceUpdatedAt: latestTimestamp((sduData?.attendance || []).map(row => row?.updated_at)),
-  }, now)
-
-  const panels = {
-    grades: { factors: gradeFactors(gradeModel), count: gradeModel.mode === 'attention' ? gradeModel.cards.length : 0 },
-    attendance: { factors: attendanceFactors(attendanceModel), count: attendanceModel.mode === 'attention' ? attendanceModel.cards.length : 0 },
-    deadlines: { factors: deadlineFactors(deadlineModel, now), count: deadlineModel.items.length },
-  }
-
-=======
 
   if (!sduStatus?.connected) return <SduOnboardCard onConnect={onConnect} />
   if (goals.loading || (sduData?.attendance == null && !sduData?.attendanceIssue)) {
@@ -498,7 +399,6 @@ export function AcademicRiskPage({
     deadlines: { factors: deadlineFactors(deadlineModel, now), count: deadlineModel.items.length },
   }
 
->>>>>>> theirs
   return (
     <div className="page page-fade ar-page">
       <div className="tab-bar ar-tabs" role="tablist" aria-label="Academic risk areas">
@@ -523,18 +423,11 @@ export function AcademicRiskPage({
       </div>
 
       <section className="ar-panel" role="tabpanel" id={`ar-panel-${tab}`} aria-labelledby={`ar-tab-${tab}`}>
-<<<<<<< ours
-        <FactorRow attention={panels[tab].factors.attention} safe={panels[tab].factors.safe} />
-
-        {tab === 'grades' && <GradeTab model={gradeModel} scholarshipRelevant={scholarshipRelevant} />}
-        {tab === 'attendance' && <AttendanceTab model={attendanceModel} trend={trend} onSelectTab={onSelectTab} />}
-=======
         <FactorRow attention={panels[tab].factors.attention} safe={panels[tab].factors.safe}
           attentionCount={panels[tab].count} awaiting={panels[tab].awaiting || 0} />
 
         {tab === 'grades' && <GradeTab model={gradeModel} scholarshipRelevant={scholarshipRelevant} />}
         {tab === 'attendance' && <AttendanceTab model={attendanceModel} rows={sduData?.attendance || []} now={now} onSelectTab={onSelectTab} />}
->>>>>>> theirs
         {tab === 'deadlines' && (
           <DeadlineTab model={deadlineModel} deadlines={deadlines} now={now} onSelectTab={onSelectTab} />
         )}
