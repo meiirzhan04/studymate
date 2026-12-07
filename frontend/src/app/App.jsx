@@ -5,12 +5,11 @@ import { Brand, LogoLoader } from '../components/ui/Primitives.jsx'
 import { LoginPage } from '../features/auth/LoginPage.jsx'
 import { SduCallback } from '../features/auth/SduCallback.jsx'
 import { StudentWorkspace } from '../features/student/StudentWorkspace.jsx'
-import { TeacherWorkspace } from '../features/teacher/TeacherWorkspace.jsx'
 
 function readStoredSession() {
   try {
     const raw = JSON.parse(localStorage.getItem('session'))
-    if (raw && typeof raw.access_token === 'string' && raw.access_token.trim() && raw.user?.role) {
+    if (raw && typeof raw.access_token === 'string' && raw.access_token.trim() && raw.user?.role === 'student') {
       return raw
     }
     if (raw) localStorage.removeItem('session')
@@ -73,7 +72,7 @@ export function App() {
   }, [])
 
   const login = useCallback(s => {
-    if (!s?.access_token || !s?.user?.role) return
+    if (!s?.access_token || s?.user?.role !== 'student') return
     try { localStorage.setItem('session', JSON.stringify(s)) } catch {}
     setSession(s)
     setAuthError('')
@@ -100,7 +99,7 @@ export function App() {
     api('/api/me', session.access_token)
       .then(freshUser => {
         if (cancelled) return
-        if (!freshUser?.role) {
+        if (freshUser?.role !== 'student') {
           clearSession(false)
           return
         }
@@ -147,19 +146,6 @@ export function App() {
 
   if (authState !== 'authenticated' || !session) {
     return <LoginPage onLogin={login} theme={theme} toggleTheme={toggleTheme} />
-  }
-
-  if (session.user?.role === 'teacher') {
-    return (
-      <TeacherWorkspace
-        token={session.access_token}
-        user={session.user}
-        logout={logout}
-        onUpdateUser={updateUser}
-        theme={theme}
-        toggleTheme={toggleTheme}
-      />
-    )
   }
 
   return (

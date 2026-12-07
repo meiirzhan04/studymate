@@ -31,20 +31,13 @@ def test_student_dashboard_is_scoped_and_calculated():
     assert all(row["student_id"] == "240103118" for row in body["courses"])
 
 
-def test_student_cannot_open_teacher_area():
-    assert client.get("/api/teacher/students", headers=auth(token("240103118", "studymate2026"))).status_code == 403
-
-
-def test_teacher_scope_hides_unknown_student():
-    teacher = token("teacher@univ.edu", "teacher123")
-    assert client.get("/api/teacher/students/not-allowed", headers=auth(teacher)).status_code == 404
-
-
-def test_teacher_analytics_explains_correlation():
-    teacher = token("teacher@univ.edu", "teacher123")
-    body = client.get("/api/teacher/analytics/attendance-performance", headers=auth(teacher)).json()
-    assert len(body["points"]) >= 3
-    assert "does not prove causation" in body["note"]
+def test_teacher_and_register_endpoints_are_removed():
+    student = token("240103118", "studymate2026")
+    assert client.post("/api/auth/register", json={"name": "New", "identifier": "new1", "password": "password123"}).status_code in (404, 405)
+    assert client.post("/api/sdu/pms/login", json={"username": "demo.teacher", "password": "teacher123"}).status_code in (404, 405)
+    assert client.post("/api/sdu/pms/demo").status_code in (404, 405)
+    assert client.get("/api/teacher/students", headers=auth(student)).status_code == 404
+    assert client.post("/api/auth/login", json={"identifier": "teacher@univ.edu", "password": "teacher123"}).status_code == 403
 
 
 def test_sdu_student_240103120_login():
@@ -58,65 +51,6 @@ def test_sdu_student_240103120_login():
 def test_direct_reset_password_endpoint_is_blocked():
     res = client.post("/api/auth/direct-reset", json={"email": "240103118", "new_password": "testNewPassword456"})
     assert res.status_code in (404, 405)
-
-
-def test_teacher_intervention_flow():
-    t = token("teacher@univ.edu", "teacher123")
-    res = client.post(
-        "/api/teacher/students/240103120/interventions",
-        headers=auth(t),
-        json={"action_type": "Tutoring Recommendation", "notes": "Please attend lab sessions on Wednesdays."}
-    )
-    assert res.status_code == 200
-    assert res.json()["ok"] is True
-
-    # Check that interventions can be listed
-    list_res = client.get("/api/teacher/students/240103120/interventions", headers=auth(t))
-    assert list_res.status_code == 200
-    items = list_res.json()["items"]
-    assert any(i["action_type"] == "Tutoring Recommendation" for i in items)
-
-    # Check student receives notification
-    st = token("240103120", "student123")
-    notifs = client.get("/api/student/notifications", headers=auth(st)).json()["items"]
-    assert any("Academic Advisory" in n["title"] for n in notifs)
-
-
-def test_user_self_registration_flow():
-    # Register a new student with their own custom name and credentials
-    unique_id = f"alikhan_{secrets.token_hex(4)}@gmail.com"
-    reg_payload = {
-        "name": "Alikhan Baizak",
-        "identifier": unique_id,
-        "password": "securepass2026",
-        "role": "student"
-    }
-    reg_res = client.post("/api/auth/register", json=reg_payload)
-    assert reg_res.status_code == 200
-    data = reg_res.json()
-    assert "access_token" in data
-    assert data["user"]["name"] == "Alikhan Baizak"
-
-    # Now verify login with the new credentials
-    login_tok = token(unique_id, "securepass2026")
-    assert login_tok is not None
-
-    # Verify student dashboard loads with their courses
-    dash = client.get("/api/student/dashboard", headers=auth(login_tok)).json()
-    assert len(dash["courses"]) > 0
-
-
-def test_public_registration_cannot_escalate_to_teacher():
-    unique_id = f"imposter_{secrets.token_hex(4)}@univ.edu"
-    res = client.post("/api/auth/register", json={
-        "name": "Imposter User",
-        "identifier": unique_id,
-        "password": "securepassword123",
-        "role": "teacher"
-    })
-    assert res.status_code == 200
-    # Must be forced to student
-    assert res.json()["user"]["role"] == "student"
 
 
 def test_6_digit_code_reset_flow():
@@ -762,15 +696,50 @@ def test_sdu_demo_mode_flow():
 
     trans = client.get("/api/sdu/transcript", headers=auth(demo_token)).json()
     assert trans["source"] == "demo_mock"
-    assert len(trans["courses"]) == 15
+    assert len(trans["courses"]) == 20
 
     att = client.get("/api/sdu/attendance", headers=auth(demo_token)).json()
     assert att["source"] == "demo_mock"
-    assert len(att["attendance"]) > 0
+    assert len(att["attendance"]) == 5
+    assert all(row.get("course_code") and row.get("remaining") is not None and row.get("sessions") for row in att["attendance"])
 
     grades = client.get("/api/sdu/grades", headers=auth(demo_token)).json()
     assert grades["source"] == "demo_mock"
-    assert len(grades["grades"]) > 0
+    assert len(grades["grades"]) == 5
+    assert all(row.get("course_code") for row in grades["grades"])
+
+    # Every student workspace feature works out of the box for the Demo Student account
+    dl = client.get("/api/sdu/deadlines?days=7", headers=auth(demo_token)).json()
+    assert dl["available"] is True and dl["moodle_connected"] is True and len(dl["upcoming"]) == 3 and len(dl["overdue"]) == 1
+
+    ins = client.get("/api/student/insights", headers=auth(demo_token)).json()
+    assert len(ins["semesters"]) == 5 and ins["selected_term"] == 5 and len(ins["weak_subjects"]) >= 1
+    assert len(ins["study_plan"]["tasks"]) >= 3
+
+    goals_res = client.get("/api/student/goals", headers=auth(demo_token)).json()
+    assert goals_res["goal"]["target_gpa"] is not None and goals_res["tracking"]["gpa"]["current"] is not None
+    assert len(goals_res["tracking"]["courses"]) == 5
+
+    tpl = client.get("/api/student/grades/whatif/template?course_code=INF%20381&course=Project%20Management", headers=auth(demo_token)).json()
+    assert tpl["source"] == "sdu" and len(tpl["components"]) == 3
+
+    tasks_res = client.get("/api/student/personal-tasks", headers=auth(demo_token)).json()
+    assert len(tasks_res["tasks"]) >= 3
+
+    week = client.get("/api/student/summary?period=week", headers=auth(demo_token)).json()
+    assert week["has_baseline"] is True and week["gpa"]["current"] is not None and week["attendance"]["this_period"]["status"] == "ok"
+    month = client.get("/api/student/summary?period=month", headers=auth(demo_token)).json()
+    assert len(month["archive"]) >= 2
+
+    notifs = client.get("/api/student/notifications", headers=auth(demo_token)).json()
+    assert len(notifs["items"]) >= 3
+
+    mon = client.get("/api/monitoring/overview", headers=auth(demo_token)).json()
+    assert mon["has_data"] is True and mon["risk"] is not None and len(mon["safe_to_skip"]["items"]) == 5
+
+    # Portal login also accepts demo/demo shortcut
+    shortcut = client.post("/api/sdu/portal/login", json={"student_id": "demo", "password": "demo"})
+    assert shortcut.status_code == 200 and shortcut.json()["demo_mode"] is True
 
     # 4. Sync in demo mode succeeds
     sync_res = client.post("/api/sdu/sync", headers=auth(demo_token))
@@ -897,9 +866,9 @@ def test_sdu_sync_notifies_only_about_real_changes():
 
 
 def test_password_only_student_gets_no_demo_data():
+    from app.main import repo
     ident = f"stu_real_{secrets.token_hex(4)}"
-    reg = client.post("/api/auth/register", json={"name": "Real Student", "identifier": ident, "password": "password123"})
-    assert reg.status_code == 200
+    repo.create_user("Real Student", ident, "password123")
     tok = token(ident, "password123")
     assert client.get("/api/sdu/status", headers=auth(tok)).json()["connected"] is False
     for path in ("/api/sdu/profile", "/api/sdu/schedule", "/api/sdu/transcript", "/api/sdu/attendance", "/api/sdu/grades"):
@@ -977,9 +946,7 @@ def test_insights_rank_weak_subjects_and_recalibrate():
     assert data["weak_subjects"] == []
 
 
-def test_study_tasks_persist_and_tutoring_reaches_teacher():
-    from app.main import repo
-
+def test_study_tasks_persist_and_tutoring_request_is_recorded():
     u, tok = _insights_student({"Physics": [{"name": "Final", "score": 50, "weight": 1.0}]})
     tasks = client.get("/api/student/insights", headers=auth(tok)).json()["study_plan"]["tasks"]
     assert client.post(f"/api/student/study-tasks/{tasks[0]['id']}", json={"done": True}, headers=auth(tok)).status_code == 200
@@ -988,9 +955,8 @@ def test_study_tasks_persist_and_tutoring_reaches_teacher():
 
     res = client.post("/api/student/tutoring", json={"course": "Physics", "preferred_time": "Thu 15:00", "note": "mechanics"}, headers=auth(tok))
     assert res.status_code == 200
-    teacher = token("teacher@univ.edu", "teacher123")
-    detail = client.get(f"/api/teacher/students/{u['student_id']}", headers=auth(teacher)).json()
-    assert detail["tutoring_requests"][0]["course"] == "Physics"
+    after = client.get("/api/student/insights", headers=auth(tok)).json()
+    assert after["tutoring_requests"][0]["course"] == "Physics"
 
 
 def test_admin_deleted_accounts_stay_deleted_after_restart(tmp_path):
@@ -1026,9 +992,10 @@ def test_support_ticket_rate_limit():
 
 
 def test_support_ticket_privacy_and_admin_only():
+    from app.main import repo
     a = client.post("/api/sdu/demo-connect", json={}).json()["access_token"]
     ident = f"stu_sup_{secrets.token_hex(3)}"
-    client.post("/api/auth/register", json={"name": "Other Student", "identifier": ident, "password": "password123"})
+    repo.create_user("Other Student", ident, "password123")
     b = token(ident, "password123")
 
     ticket = client.post("/api/support/tickets", json=_support_payload(email="owner@example.com"), headers={**auth(a), "X-Forwarded-For": f"10.5.{secrets.randbelow(250)}.{secrets.randbelow(250)}"}).json()["ticket"]
@@ -1072,8 +1039,9 @@ def test_admin_reply_kept_when_email_fails(monkeypatch):
 
 
 def _fresh_student():
+    from app.main import repo
     ident = f"9{secrets.randbelow(10**8):08d}"
-    client.post("/api/auth/register", json={"name": "Reset Student", "identifier": ident, "password": "password123"})
+    repo.create_user("Reset Student", ident, "password123")
     return ident
 
 

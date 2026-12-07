@@ -150,7 +150,6 @@ def test_summary_email_goes_to_the_student(no_real_email):
     assert no_real_email[-1][0] == "message" and "weekly summary" in no_real_email[-1][2]
 
 
-def test_summaries_are_for_students_only():
-    teacher = token("teacher@univ.edu", "teacher123")
-    assert client.get("/api/student/summary", headers=auth(teacher)).status_code == 403
+def test_summaries_require_authentication():
+    assert client.get("/api/student/summary").status_code == 401
     assert client.get("/api/student/summary").status_code == 401

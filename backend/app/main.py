@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from .repository import LOW_GRADE_THRESHOLD, MIN_ATTENDANCE, SQLiteRepository
-from . import admin, pms_portal, sdu_client, sdu_mock, sdu_portal, moodle_calendar, notify, semester_insights
+from . import admin, sdu_client, sdu_mock, sdu_portal, moodle_calendar, notify, semester_insights
 from . import deadlines as deadlines_mod
 from . import syllabi
 from . import academics
@@ -52,20 +52,6 @@ class PortalVerifyRequest(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 
-class PmsLoginRequest(BaseModel):
-    username: str = Field(min_length=2, max_length=120)
-    password: str = Field(min_length=1, max_length=200)
-
-
-class PmsVerifyRequest(BaseModel):
-    pending: str = Field(min_length=10, max_length=16000)
-    code: str = Field(pattern=r"^[0-9]{6}$")
-
-
-class PmsResendRequest(BaseModel):
-    pending: str = Field(min_length=10, max_length=16000)
-
-
 class MoodleLoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=200)
@@ -80,21 +66,12 @@ class SduCallbackRequest(BaseModel):
 
 
 
-Role = Literal["student", "teacher"]
+Role = Literal["student"]
 
 
 class LoginRequest(BaseModel):
     identifier: str = Field(min_length=3, max_length=120)
     password: str = Field(min_length=6, max_length=200)
-
-
-class RegisterRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    identifier: str = Field(min_length=3, max_length=120)
-    email: Optional[str] = None
-    password: str = Field(min_length=6, max_length=200)
-    role: Role = "student"
-    cohort: Optional[str] = "CS-2026"
 
 
 class WhatIfComponent(BaseModel):
@@ -136,11 +113,6 @@ class UpdateProfileRequest(BaseModel):
 
 class SetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=6, max_length=200)
-
-
-class InterventionRequest(BaseModel):
-    action_type: str = Field(min_length=2, max_length=50)
-    notes: str = Field(min_length=3, max_length=500)
 
 
 class User(BaseModel):
@@ -376,24 +348,6 @@ async def health_portal():
         return {"reachable": False, "error": type(exc).__name__, "ms": round((time.monotonic() - started) * 1000)}
 
 
-@app.get("/health/pms")
-async def health_pms():
-    """Can this server reach the SDU teacher portal (auth.sdu.edu.kz + pms.sdu.edu.kz)?"""
-    started = time.monotonic()
-    try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            auth_resp = await client.get(pms_portal.AUTH_ORIGIN)
-            pms_resp = await client.get("https://pms.sdu.edu.kz/")
-        return {
-            "reachable": True,
-            "auth_status": auth_resp.status_code,
-            "pms_status": pms_resp.status_code,
-            "ms": round((time.monotonic() - started) * 1000),
-        }
-    except httpx.HTTPError as exc:
-        return {"reachable": False, "error": type(exc).__name__, "ms": round((time.monotonic() - started) * 1000)}
-
-
 @app.post("/api/auth/login")
 def login(request: LoginRequest):
     if repo.check_brute_force(request.identifier):
@@ -402,6 +356,8 @@ def login(request: LoginRequest):
     if not user:
         repo.record_attempt(request.identifier)
         raise HTTPException(status_code=401, detail="Invalid identifier or password")
+    if user.get("role") != "student":
+        raise HTTPException(status_code=403, detail="Only SDU student accounts are supported.")
     repo.clear_attempts(request.identifier)
     # No silent demo data: students without SDU see the "Connect SDU" screen.
     return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": 1800, "user": user}
@@ -676,29 +632,6 @@ def reply_to_my_ticket(ticket_id: int, req: SupportMessageRequest, user: Annotat
     return {"ok": True, "ticket": repo.get_support_ticket(ticket_id)}
 
 
-@app.post("/api/auth/register")
-def register(req: RegisterRequest):
-    # Security: public registration cannot create teacher accounts
-    forced_role = "student"
-    try:
-        user = repo.create_user(
-            name=req.name,
-            identifier=req.identifier,
-            password=req.password,
-            role=forced_role,
-            cohort=req.cohort or "CS-2026",
-            email=req.email
-        )
-    except ValueError as err:
-        raise HTTPException(status_code=400, detail=str(err))
-    return {
-        "access_token": issue_token(user),
-        "token_type": "bearer",
-        "expires_in": 1800,
-        "user": user
-    }
-
-
 RESET_CODE_TTL = 15 * 60          # a code stays valid for 15 minutes
 RESEND_COOLDOWN = 60              # at most one email per minute per account
 MAX_CODE_ATTEMPTS = 5             # wrong codes allowed per 15 minutes
@@ -865,12 +798,60 @@ async def sdu_availability():
     }
 
 
+def _seed_demo_workspace(demo_user: User, demo_semester: Optional[str]) -> None:
+    """Populate showcase data (goals, checklist, reports baseline, notifications) once for DEMO2026."""
+    semester = demo_semester or "spring-2026"
+    if repo.get_goal(demo_user.id) is None:
+        starter = sdu_mock.demo_seed_goals()
+        repo.save_goal(
+            demo_user.id,
+            starter["target_gpa"],
+            starter["target_attendance"],
+            starter["course_targets"],
+            gpa_basis=GPA_GOAL_BASIS,
+            semester=semester,
+        )
+    if not repo.list_personal_tasks(demo_user.id):
+        repo.import_personal_tasks(demo_user.id, sdu_mock.demo_seed_personal_tasks())
+
+    # Ensure priority study plan tasks exist for weak subjects
+    insights_data = student_insights(demo_user.student_id, semester, demo_user.id)
+    for w in insights_data.get("weak_subjects") or []:
+        repo.ensure_study_tasks(demo_user.student_id, w["course"], w["tasks"])
+
+    # Seed baseline progress history and previous month archive so Progress Reports show real comparisons
+    ctx = goal_context(demo_user, semester)
+    tracking = goal_tracking(repo.get_goal(demo_user.id), ctx)
+    history = (repo.get_snapshot(demo_user.id, "progress_history") or {}).get("points") or []
+    if len(history) < 2:
+        seeded_history = sdu_mock.demo_seed_progress_history(progress_point(ctx, tracking))
+        repo.save_snapshot(demo_user.id, "progress_history", {"points": seeded_history})
+    archive = (repo.get_snapshot(demo_user.id, "monthly_archive") or {}).get("months") or {}
+    if not archive:
+        repo.save_snapshot(demo_user.id, "monthly_archive", {"months": sdu_mock.demo_seed_monthly_archive()})
+
+    # Seed representative grade notifications once so all notification inbox filter chips have entries
+    existing_types = {n["type"] for n in repo.get_notifications(demo_user.student_id)}
+    if "low_grade" not in existing_types and "grade_posted" not in existing_types:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with repo.connect() as db:
+            for ntype, title, detail, course, read_flag in sdu_mock.demo_seed_notifications():
+                db.execute(
+                    "INSERT INTO notifications (student_id, type, title, detail, course, read, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (demo_user.student_id, ntype, title, detail, course, read_flag, now_iso),
+                )
+            db.commit()
+
+    notify_goal_alerts(demo_user, tracking)
+
+
 @app.post("/api/sdu/demo-connect")
 def sdu_demo_connect(user: Annotated[Optional[User], Depends(optional_current_user)] = None):
     if not sdu_mock.demo_enabled():
         raise HTTPException(status_code=404, detail="Demo mode is disabled. Connect your SDU account.")
+    is_public_demo = user is None
     # If unauthenticated, create or use the demo SDU student account
-    if not user:
+    if is_public_demo:
         student_id = sdu_mock.DEMO_PROFILE["student_id"]
         fullname = sdu_mock.DEMO_PROFILE["fullname"]
         email = sdu_mock.DEMO_PROFILE["email"]
@@ -888,18 +869,42 @@ def sdu_demo_connect(user: Annotated[Optional[User], Depends(optional_current_us
         scope=sdu_mock.DEMO_SCOPE
     )
 
-    demo_grades, demo_attendance = sdu_mock.grades().get("grades"), sdu_mock.attendance().get("attendance")
+    demo_profile = sdu_mock.profile()
+    if not is_public_demo:
+        demo_profile["student_id"] = db_user.get("student_id") or demo_profile["student_id"]
+        demo_profile["fullname"] = db_user["name"]
+        demo_profile["email"] = None
+
+    demo_grades = sdu_mock.grades().get("grades")
+    demo_attendance = sdu_mock.attendance().get("attendance")
+    demo_transcript = sdu_mock.transcript().get("courses")
+    demo_deadlines = deadlines_mod.normalize(sdu_mock.deadlines())[0]
     demo_semester = current_semester_from_rows([*(demo_attendance or []), *(demo_grades or [])])
     repo.sync_sdu_student_data(
         db_user["id"],
-        profile=sdu_mock.profile(),
+        profile=demo_profile,
         schedule=sdu_mock.schedule().get("schedule"),
         grades=demo_grades,
         attendance=demo_attendance,
-        deadlines=deadlines_mod.normalize(sdu_mock.deadlines())[0],
+        deadlines=demo_deadlines,
+        transcript=demo_transcript,
+        active_term=ACTIVE_TERM,
+        replace_local_grades=True,
         semester=demo_semester,
     )
     repo.save_snapshot(db_user["id"], "current_term", {"semester": demo_semester})
+    repo.save_snapshot(db_user["id"], "upcoming_deadlines", {"items": deadlines_mod.upcoming(demo_deadlines, 7)})
+    repo.save_snapshot(db_user["id"], "synced", {})
+
+    demo_user_obj = User(
+        id=db_user["id"],
+        name=db_user["name"],
+        role=db_user["role"],
+        student_id=db_user.get("student_id"),
+    )
+    monitoring_after_sync(demo_user_obj, demo_attendance)
+    if is_public_demo:
+        _seed_demo_workspace(demo_user_obj, demo_semester)
 
     return {
         "ok": True,
@@ -1149,13 +1154,15 @@ async def sdu_portal_login(req: PortalLoginRequest,
                            user: Annotated[Optional[User], Depends(optional_current_user)] = None):
     """Step 1: student number and password, used once and never stored."""
     require_portal_login()
+    if not user and sdu_mock.demo_enabled() and req.student_id.strip().lower() in ("demo", "demo2026") and req.password.strip().lower() in ("demo", "demo123", "studymate"):
+        return sdu_demo_connect(None)
     attempt_key = f"portal:{req.student_id}"
     if repo.check_brute_force(attempt_key):
         raise HTTPException(status_code=429, detail="Too many sign-in attempts. Try again in 15 minutes.")
     if not user:
         # One sign-in form for everyone: a student who set a StudyMate password gets in without the portal
         local = repo.authenticate(req.student_id, req.password)
-        if local:
+        if local and local.get("role") == "student":
             repo.clear_attempts(attempt_key)
             return {"access_token": issue_token(local), "token_type": "bearer", "expires_in": 1800, "user": local}
     previous = repo.get_sdu_connection(user.id) if user else None
@@ -1184,225 +1191,6 @@ async def sdu_portal_verify(req: PortalVerifyRequest,
     except sdu_portal.PortalError as exc:
         raise portal_failure(exc, attempt_key, "portal/verify")
     return await finish_portal_login(result["cookies"], user)
-
-
-def require_pms_login() -> None:
-    if not pms_portal.pms_enabled():
-        raise HTTPException(status_code=404, detail="Signing in through SDU PMS is not enabled.")
-
-
-def pms_failure(exc: pms_portal.PmsError, attempt_key: str, stage: str) -> HTTPException:
-    if exc.status == 401:
-        repo.record_attempt(attempt_key)
-    elif exc.status >= 500:
-        admin.record_sdu_error(stage, exc.status, exc.message)
-    return HTTPException(status_code=400 if exc.status == 401 else exc.status, detail=exc.message)
-
-
-async def _sync_teacher_from_pms(user_id: str, teacher_id: str, tokens: dict,
-                                   year: Optional[int] = None, term: Optional[int] = None) -> tuple[dict, dict]:
-    roster = await pms_portal.fetch_teacher_roster(tokens, year=year, term=term)
-    tokens = roster.get("tokens") or tokens
-    repo.save_sdu_connection(
-        user_id=user_id,
-        access_token=pms_portal.connection_token(tokens),
-        expires_at=time.time() + PORTAL_CONNECTION_SECONDS,
-        scope="pms",
-    )
-    sync_res = repo.sync_pms_teacher_data(
-        user_id=user_id,
-        teacher_id=teacher_id,
-        students=roster.get("students") or [],
-        courses=roster.get("courses") or [],
-    )
-    return sync_res, tokens
-
-
-async def finish_pms_login(tokens: dict, username: str, user: Optional[User]) -> dict:
-    try:
-        profile, tokens = await pms_portal.fetch_session_and_profile(tokens, username=username)
-    except pms_portal.PmsError as exc:
-        if exc.status >= 500:
-            admin.record_sdu_error("pms/profile", exc.status, exc.message)
-        raise HTTPException(status_code=400 if exc.status == 401 else exc.status, detail=exc.message)
-
-    if user:
-        db_user = repo.get_user_by_id(user.id)
-        if not db_user:
-            raise HTTPException(status_code=404, detail="User not found")
-        if db_user["role"] != "teacher":
-            raise HTTPException(status_code=403, detail="Teacher account required for PMS sign-in.")
-    else:
-        db_user = repo.find_or_create_pms_teacher(
-            teacher_key=profile["employee_id"],
-            fullname=profile["fullname"],
-            email=profile.get("email"),
-            username=profile.get("username") or username,
-        )
-
-    sync_res, tokens = await _sync_teacher_from_pms(
-        user_id=db_user["id"],
-        teacher_id=db_user["teacher_id"],
-        tokens=tokens,
-        year=profile.get("year"),
-        term=profile.get("term"),
-    )
-    return {
-        "access_token": issue_token(db_user),
-        "token_type": "bearer",
-        "expires_in": 1800,
-        "user": db_user,
-        "pms_connected": True,
-        "source": "pms",
-        "teacher_profile": profile,
-        "sync": sync_res,
-    }
-
-
-@app.get("/api/sdu/pms/config")
-def sdu_pms_config():
-    return {"enabled": pms_portal.pms_enabled(), "mock_enabled": pms_portal.mock_teacher_enabled()}
-
-
-def finish_mock_pms_login() -> dict:
-    if not pms_portal.mock_teacher_enabled():
-        raise HTTPException(status_code=404, detail="Demo teacher mode is disabled.")
-    mock = pms_portal.mock_teacher_roster()
-    profile = mock["profile"]
-    db_user = repo.find_or_create_pms_teacher(
-        teacher_key=profile["employee_id"],
-        fullname=profile["fullname"],
-        email=profile["email"],
-        username=profile["username"],
-    )
-    repo.save_sdu_connection(
-        user_id=db_user["id"],
-        access_token=pms_portal.DEMO_ACCESS_TOKEN,
-        expires_at=time.time() + 30 * 86400,
-        scope=pms_portal.DEMO_SCOPE,
-    )
-    sync_res = repo.sync_pms_teacher_data(
-        user_id=db_user["id"],
-        teacher_id=db_user["teacher_id"],
-        students=mock["students"],
-        courses=mock["courses"],
-    )
-    return {
-        "access_token": issue_token(db_user),
-        "token_type": "bearer",
-        "expires_in": 1800,
-        "user": db_user,
-        "pms_connected": True,
-        "demo_mode": True,
-        "source": "demo",
-        "teacher_profile": profile,
-        "sync": sync_res,
-    }
-
-
-@app.post("/api/sdu/pms/demo")
-def sdu_pms_demo():
-    """One-click synthetic Teacher Portal account for testing the teacher dashboard and roster."""
-    return finish_mock_pms_login()
-
-
-@app.post("/api/sdu/pms/login")
-async def sdu_pms_login(req: PmsLoginRequest,
-                        user: Annotated[Optional[User], Depends(optional_current_user)] = None):
-    """Step 1 for teachers: SDU PMS username and password (used once, never stored)."""
-    require_pms_login()
-    clean_user = pms_portal.normalize_username(req.username)
-    if not user and pms_portal.mock_teacher_enabled() and clean_user.lower() == "demo.teacher" and req.password == "teacher123":
-        return finish_mock_pms_login()
-    attempt_key = f"pms:{clean_user.lower()}"
-    if repo.check_brute_force(attempt_key):
-        raise HTTPException(status_code=429, detail="Too many sign-in attempts. Try again in 15 minutes.")
-    if not user:
-        local = repo.authenticate(req.username, req.password) or repo.authenticate(clean_user, req.password)
-        if local:
-            repo.clear_attempts(attempt_key)
-            return {"access_token": issue_token(local), "token_type": "bearer", "expires_in": 1800, "user": local}
-    try:
-        result = await pms_portal.login(req.username, req.password)
-    except pms_portal.PmsError as exc:
-        raise pms_failure(exc, attempt_key, "pms/login")
-    repo.clear_attempts(attempt_key)
-    if result["state"] == "verify":
-        return {
-            "verification_required": True,
-            "pending": result["pending"],
-            "notice": result.get("notice"),
-            "resend_cooldown": result.get("resend_cooldown"),
-        }
-    return await finish_pms_login(result["tokens"], result.get("username", clean_user), user)
-
-
-@app.post("/api/sdu/pms/verify")
-async def sdu_pms_verify(req: PmsVerifyRequest,
-                         user: Annotated[Optional[User], Depends(optional_current_user)] = None):
-    """Step 2 for teachers: 6-digit 2FA code emailed by auth.sdu.edu.kz."""
-    require_pms_login()
-    attempt_key = "pms-verify:" + hashlib.sha256(req.pending.encode()).hexdigest()[:24]
-    if repo.check_brute_force(attempt_key):
-        raise HTTPException(status_code=429, detail="Too many wrong codes. Sign in again.")
-    try:
-        result = await pms_portal.verify(req.pending, req.code)
-    except pms_portal.PmsError as exc:
-        raise pms_failure(exc, attempt_key, "pms/verify")
-    repo.clear_attempts(attempt_key)
-    return await finish_pms_login(result["tokens"], result.get("username", ""), user)
-
-
-@app.post("/api/sdu/pms/resend")
-async def sdu_pms_resend(req: PmsResendRequest):
-    require_pms_login()
-    attempt_key = "pms-resend:" + hashlib.sha256(req.pending.encode()).hexdigest()[:24]
-    if repo.check_brute_force(attempt_key):
-        raise HTTPException(status_code=429, detail="Too many resend attempts. Wait 15 minutes.")
-    repo.record_attempt(attempt_key)
-    try:
-        result = await pms_portal.resend(req.pending)
-    except pms_portal.PmsError as exc:
-        raise pms_failure(exc, attempt_key, "pms/resend")
-    return {
-        "pending": result["pending"],
-        "notice": result.get("notice"),
-        "resend_cooldown": result.get("resend_cooldown"),
-    }
-
-
-@app.post("/api/sdu/pms/sync")
-async def sdu_pms_sync(user: Annotated[User, Depends(require_role("teacher"))]):
-    conn = repo.get_sdu_connection(user.id)
-    if conn and pms_portal.is_demo_connection(conn):
-        if not pms_portal.mock_teacher_enabled():
-            raise HTTPException(status_code=404, detail="Demo teacher mode is disabled.")
-        mock = pms_portal.mock_teacher_roster()
-        sync_res = repo.sync_pms_teacher_data(
-            user_id=user.id,
-            teacher_id=user.teacher_id,
-            students=mock["students"],
-            courses=mock["courses"],
-        )
-        return {"ok": True, "demo_mode": True, **sync_res}
-    tokens = pms_portal.unseal_tokens(conn["access_token"]) if conn else None
-    if not tokens:
-        raise HTTPException(status_code=400, detail="No SDU PMS connection found. Sign in with your PMS account.")
-    try:
-        profile, tokens = await pms_portal.fetch_session_and_profile(tokens)
-    except pms_portal.PmsError as exc:
-        if exc.status == 401:
-            repo.delete_sdu_connection(user.id)
-            raise HTTPException(status_code=409, detail="SDU PMS session expired. Sign in again.")
-        raise HTTPException(status_code=exc.status, detail=exc.message)
-    sync_res, _ = await _sync_teacher_from_pms(
-        user_id=user.id,
-        teacher_id=user.teacher_id,
-        tokens=tokens,
-        year=profile.get("year"),
-        term=profile.get("term"),
-    )
-    return {"ok": True, **sync_res}
 
 
 @app.get("/api/sdu/status")
@@ -1438,21 +1226,32 @@ async def sdu_sync(user: Annotated[User, Depends(current_user)], auto: bool = Qu
         return {"ok": True, "connected": True, "synced": False, "skipped": True, "updated_at": conn.get("updated_at")}
 
     if sdu_mock.is_demo_connection(conn):
+        demo_profile = sdu_mock.profile()
+        if user.student_id != sdu_mock.DEMO_PROFILE["student_id"]:
+            demo_profile["student_id"] = user.student_id or demo_profile["student_id"]
+            demo_profile["fullname"] = user.name
+            demo_profile["email"] = None
         demo_grades, demo_attendance = sdu_mock.grades().get("grades"), sdu_mock.attendance().get("attendance")
+        demo_transcript = sdu_mock.transcript().get("courses")
+        demo_deadlines = deadlines_mod.normalize(sdu_mock.deadlines())[0]
         demo_semester = current_semester_from_rows([*(demo_attendance or []), *(demo_grades or [])])
         res = repo.sync_sdu_student_data(
             user.id,
-            profile=sdu_mock.profile(),
+            profile=demo_profile,
             schedule=sdu_mock.schedule().get("schedule"),
             grades=demo_grades,
             attendance=demo_attendance,
-            deadlines=deadlines_mod.normalize(sdu_mock.deadlines())[0],
+            deadlines=demo_deadlines,
+            transcript=demo_transcript,
+            active_term=ACTIVE_TERM,
+            replace_local_grades=True,
             semester=demo_semester,
         )
         repo.save_snapshot(user.id, "current_term", {"semester": demo_semester})
+        repo.save_snapshot(user.id, "upcoming_deadlines", {"items": deadlines_mod.upcoming(demo_deadlines, 7)})
         repo.save_snapshot(user.id, "synced", {})
         refresh_goal_alerts(user)
-        monitoring_after_sync(user, sdu_mock.attendance().get("attendance"))
+        monitoring_after_sync(user, demo_attendance)
         return {"ok": True, "connected": True, "synced": True, "demo_mode": True, "updated_at": res.get("updated_at"),
                 "new_notifications": res.get("new_notifications", 0)}
 
@@ -1558,7 +1357,7 @@ async def sdu_deadlines(user: Annotated[User, Depends(current_user)], days: int 
     return {
         "available": available,
         "reason": reason,
-        "moodle_connected": bool(repo.get_moodle_session(user.id)),
+        "moodle_connected": bool(repo.get_moodle_session(user.id)) or sdu_mock.is_demo_connection(conn),
         "action_url": None,
         "days": days,
         "upcoming": deadlines_mod.upcoming(items, days),
@@ -1755,7 +1554,7 @@ async def sdu_disconnect(user: Annotated[User, Depends(current_user)]):
     conn = repo.get_sdu_connection(user.id)
     if conn:
         # Portal connections hold our own encrypted cookies: never send them to the api-sdu gateway
-        if not sdu_mock.is_demo_connection(conn) and not sdu_portal.is_portal_token(conn["access_token"]) and not pms_portal.is_pms_token(conn["access_token"]):
+        if not sdu_mock.is_demo_connection(conn) and not sdu_portal.is_portal_token(conn["access_token"]):
             await sdu_client.revoke_token(conn["access_token"])
         repo.delete_sdu_connection(user.id)
     return {"ok": True, "message": "SDU account disconnected and token revoked successfully."}
@@ -2655,58 +2454,6 @@ def save_notification_preferences(req: NotificationPreferencesRequest,
     return repo.save_notification_preferences(user.student_id, changes)
 
 
-@app.get("/api/teacher/students")
-def teacher_students(user: Annotated[User, Depends(require_role("teacher"))]):
-    ids = repo.teacher_scope.get(user.teacher_id, set())
-    items = [{**repo.students[sid], "attendance": repo.attendance.get(sid), "risk_factors": risks(sid)} for sid in sorted(ids) if sid in repo.students]
-    conn = repo.get_sdu_connection(user.id)
-    snap = repo.get_snapshot(user.id, "pms_courses") or {}
-    return {
-        "items": items,
-        "pms_connected": bool(conn and (pms_portal.is_pms_token(conn.get("access_token")) or pms_portal.is_demo_connection(conn))),
-        "courses": snap.get("courses") or [],
-    }
-
-
-@app.get("/api/teacher/students/{student_id}")
-def teacher_student(student_id: str, user: Annotated[User, Depends(require_role("teacher"))]):
-    if student_id not in repo.teacher_scope.get(user.teacher_id, set()):
-        raise HTTPException(status_code=404, detail="Student not found in teacher scope")
-    return {"student": repo.students[student_id], "attendance": repo.attendance.get(student_id), "courses": student_courses(student_id, "spring-2026"), "risk_factors": risks(student_id), "tutoring_requests": repo.get_tutoring_requests(student_id)}
-
-
-@app.post("/api/teacher/students/{student_id}/interventions")
-def create_intervention(student_id: str, req: InterventionRequest, user: Annotated[User, Depends(require_role("teacher"))]):
-    if student_id not in repo.teacher_scope.get(user.teacher_id, set()):
-        raise HTTPException(status_code=404, detail="Student not found in teacher scope")
-    repo.add_intervention(student_id, user.teacher_id, req.action_type, req.notes)
-    return {"ok": True, "message": "Advisory note sent to student."}
-
-
-@app.get("/api/teacher/students/{student_id}/interventions")
-def get_interventions(student_id: str, user: Annotated[User, Depends(require_role("teacher"))]):
-    if student_id not in repo.teacher_scope.get(user.teacher_id, set()):
-        raise HTTPException(status_code=404, detail="Student not found in teacher scope")
-    return {"items": repo.get_interventions(student_id)}
-
-
-@app.get("/api/teacher/analytics/attendance-performance")
-def attendance_performance(user: Annotated[User, Depends(require_role("teacher"))]):
-    points = []
-    for sid in repo.teacher_scope.get(user.teacher_id, set()):
-        grades = [c["score"] for c in student_courses(sid, "spring-2026") if c["score"] is not None]
-        if grades and sid in repo.attendance:
-            points.append({"student_id": sid, "attendance": repo.attendance[sid], "average_grade": round(sum(grades) / len(grades), 1)})
-    if len(points) < 3:
-        return {"data_status": "insufficient_data", "points": points, "correlation": None, "note": "At least three paired observations are required."}
-    xs, ys = [p["attendance"] for p in points], [p["average_grade"] for p in points]
-    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-    numerator = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
-    denominator = math.sqrt(sum((x - mx) ** 2 for x in xs) * sum((y - my) ** 2 for y in ys))
-    correlation = round(numerator / denominator, 3) if denominator else None
-    return {"data_status": "available" if correlation is not None else "insufficient_data", "points": points, "correlation": correlation, "note": "Correlation describes association and does not prove causation."}
-
-
 # Admin panel (/admin page + /api/admin/*) must be registered before the SPA catch-all below.
 app.include_router(admin.create_admin_router(repo, sign, sdu_client.SDU_ORIGIN, sdu_client.SDU_CLIENT_ID,
                                             lambda to, subject, text: send_email(to, subject, text)))
@@ -2738,18 +2485,10 @@ def monitoring_grades(student_id: str, user_id: str) -> dict:
             "courses": [{"code": c["code"], "name": c["course"], "score": c["score"]} for c in graded]}
 
 
-def monitoring_user_for_student(student_id: str) -> Optional[dict]:
-    with repo.connect() as db:
-        row = db.execute("SELECT id, name FROM users WHERE student_id = ? AND role = 'student'", (student_id,)).fetchone()
-        return dict(row) if row else None
-
-
 app.include_router(monitoring_api.build_router(
     repo=repo, current_user=current_user, require_role=require_role, grades=monitoring_grades,
     last_synced=lambda user_id: (repo.get_sdu_connection(user_id) or {}).get("updated_at"),
-    fallback_sender=lambda to, subject, text: send_email(to, subject, text),
-    teacher_scope=lambda user: repo.teacher_scope.get(user.teacher_id, set()),
-    user_for_student=monitoring_user_for_student))
+    fallback_sender=lambda to, subject, text: send_email(to, subject, text)))
 
 
 @app.get("/api/monitoring/forecast")
@@ -2781,6 +2520,8 @@ if frontend_dist.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def frontend(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
         requested = frontend_dist / path
         if path and requested.is_file() and frontend_dist in requested.resolve().parents:
             return FileResponse(requested)

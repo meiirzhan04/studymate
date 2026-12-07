@@ -1,4 +1,4 @@
-/* Single source of truth for Student and Teacher navigation, page metadata,
+/* Single source of truth for Student navigation, page metadata,
    legacy tab aliases, notification destinations, and hash deep-linking. */
 
 import { Icons } from '../components/ui/Icons.jsx'
@@ -99,76 +99,17 @@ export function notifTarget(type) {
   return null
 }
 
-/* ─── Teacher Navigation ────────────────────────────────────── */
-export const TEACHER_NAV_GROUPS = [
-  {
-    id: 'teaching',
-    label: 'Teaching',
-    items: [
-      { id: 'overview',  label: 'Class Overview',     shortLabel: 'Overview',  icon: Icons.Home },
-      { id: 'students',  label: 'Students',           shortLabel: 'Students',  icon: Icons.Users },
-      { id: 'at-risk',   label: 'Students at Risk',   shortLabel: 'At Risk',   icon: Icons.Shield },
-      { id: 'analytics', label: 'Academic Analytics', shortLabel: 'Analytics', icon: Icons.Chart },
-    ],
-  },
-  {
-    id: 'account',
-    label: 'Account',
-    items: [
-      { id: 'support', label: 'Help & Support', shortLabel: 'Support', icon: Icons.HelpCircle },
-    ],
-  },
-]
-
-export const TEACHER_MOBILE_PRIMARY = ['overview', 'students', 'at-risk', 'analytics']
-export const TEACHER_VALID_IDS = new Set(TEACHER_NAV_GROUPS.flatMap(g => g.items.map(i => i.id)))
-
-export function getTeacherPageMeta(tab, selectedStudentName = null) {
-  if (tab === 'student-detail') {
-    return [selectedStudentName || 'Student Profile', 'Academic overview, courses, and intervention log']
-  }
-  const meta = {
-    overview:  ['Class Overview', 'Cohort summary and students requiring immediate attention'],
-    students:  ['Students', 'Search, filter, and inspect students in your scope'],
-    'at-risk': ['Students at Risk', 'Prioritized academic risk signals and AI early warnings'],
-    analytics: ['Academic Analytics', 'Attendance and grade patterns across your cohort'],
-    support:   ['Help & Support', 'Contact StudyMate support or view your requests'],
-  }
-  return meta[tab] || meta.overview
-}
-
 /* ─── Hash URL Deep-Link Helpers ────────────────────────────── */
 export function readStudentHash() {
   if (typeof window === 'undefined') return 'overview'
   const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0].trim()
-  if (!raw || raw.startsWith('teacher')) return 'overview'
+  if (!raw) return 'overview'
   return normalizeStudentTab(raw)
 }
 
 export function writeStudentHash(tab) {
   if (typeof window === 'undefined') return
   const next = `#/${normalizeStudentTab(tab)}`
-  if (window.location.hash !== next) {
-    window.history.pushState(null, '', next)
-  }
-}
-
-export function readTeacherHash() {
-  if (typeof window === 'undefined') return { tab: 'overview', studentId: null }
-  const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0].trim()
-  if (raw.startsWith('teacher/students/')) {
-    const sid = decodeURIComponent(raw.slice('teacher/students/'.length))
-    if (sid) return { tab: 'student-detail', studentId: sid }
-  }
-  const sub = raw.startsWith('teacher/') ? raw.slice('teacher/'.length) : raw
-  return { tab: TEACHER_VALID_IDS.has(sub) ? sub : 'overview', studentId: null }
-}
-
-export function writeTeacherHash(tab, studentId = null) {
-  if (typeof window === 'undefined') return
-  const next = tab === 'student-detail' && studentId
-    ? `#/teacher/students/${encodeURIComponent(studentId)}`
-    : `#/teacher/${TEACHER_VALID_IDS.has(tab) ? tab : 'overview'}`
   if (window.location.hash !== next) {
     window.history.pushState(null, '', next)
   }

@@ -129,15 +129,9 @@ def test_overview_has_every_block(demo_student):
     assert "alerts" in body and body["last_synced"]
 
 
-def test_monitoring_is_student_only_and_needs_login():
+def test_monitoring_needs_login_and_teacher_endpoint_removed():
     assert client.post("/api/predict/risk").status_code == 401
-    teacher = token("teacher@univ.edu", "teacher123")
-    assert client.post("/api/simulate", json={"lectures": 1}, headers=auth(teacher)).status_code == 403
-
-
-def test_teacher_sees_risk_per_student_in_scope():
-    body = client.get("/api/teacher/monitoring/students", headers=auth(token("teacher@univ.edu", "teacher123"))).json()
-    assert body["items"] == sorted(body["items"], key=lambda r: -r["risk_percent"])
+    assert client.get("/api/teacher/monitoring/students").status_code == 404
 
 
 # ─── Stage 4: e-mail alerts ────────────────────────────────────────

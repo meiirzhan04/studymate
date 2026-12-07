@@ -64,7 +64,7 @@ export function SduOnboardingScreen({ user, token, logout, onUpdateUser, theme, 
               </div>
               <SduPortalForm
                 token={token}
-                allowTeacher={false}
+                showDemo
                 onDone={onConnected}
                 onCancel={() => setShowForm(false)}
               />

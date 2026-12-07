@@ -78,9 +78,7 @@ export function AvatarMenu({ user, logout, token, onUpdateUser, onOpenProfile, o
             <span>
               {user?.student_id
                 ? `ID ${user.student_id}`
-                : user?.teacher_id
-                  ? `Teacher · ${user.teacher_id}`
-                  : (user?.email ?? user?.id ?? '')}
+                : (user?.email ?? user?.id ?? '')}
             </span>
           </div>
 

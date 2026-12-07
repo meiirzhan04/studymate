@@ -110,5 +110,4 @@ def test_invalid_input_is_rejected():
 
 def test_tasks_require_a_student_login():
     assert client.get("/api/student/personal-tasks").status_code in (401, 403)
-    teacher = auth(token("teacher@univ.edu", "teacher123"))
-    assert client.get("/api/student/personal-tasks", headers=teacher).status_code == 403
+    assert client.post("/api/auth/login", json={"identifier": "teacher@univ.edu", "password": "teacher123"}).status_code == 403

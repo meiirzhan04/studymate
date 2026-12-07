@@ -9,7 +9,6 @@ never imports main and nothing existing had to change shape.
     POST /api/simulate              "what if I skip N lectures / M practices"
     POST /api/monitoring/notify     send the risk e-mail now (also runs on a schedule)
     GET  /api/monitoring/model      model version and metrics
-    GET  /api/teacher/monitoring/students   risk per student in the teacher's scope
 """
 from __future__ import annotations
 
@@ -294,7 +293,7 @@ def stop_scheduler() -> None:
 
 
 def build_router(*, repo, current_user: Callable, require_role: Callable, grades: Callable,
-                 last_synced: Callable, fallback_sender: Callable, teacher_scope: Callable, user_for_student: Callable) -> APIRouter:
+                 last_synced: Callable, fallback_sender: Callable) -> APIRouter:
     """grades(student_id, user_id) -> {"scores", "names", "trend"}; last_synced(user_id) -> iso string or None."""
     _env.update(repo=repo, grades=grades, fallback_sender=fallback_sender)
     store.ensure(repo)
@@ -356,23 +355,5 @@ def build_router(*, repo, current_user: Callable, require_role: Callable, grades
     @router.get("/api/monitoring/model")
     def model_info(user=Depends(current_user)):
         return ml.info()
-
-    @router.get("/api/teacher/monitoring/students")
-    def teacher_risk(user=Depends(require_role("teacher"))):
-        rows = []
-        for sid in sorted(teacher_scope(user)):
-            owner = user_for_student(sid)
-            if not owner:
-                continue
-            inputs = student_inputs(owner["id"], sid)
-            if not inputs["has_data"]:
-                continue
-            analysis = analyse(inputs)
-            r = analysis["result"]
-            rows.append({"student_id": sid, "name": owner["name"], "risk_percent": r["risk_percent"], "level": r["level"],
-                         "predicted_gpa": r["predicted_gpa"], "reasons": r["reasons"], "fx": r["fx"],
-                         "pending_hours": inputs["features"].get("pending_hours", 0)})
-        rows.sort(key=lambda x: -x["risk_percent"])
-        return {"items": rows, "needs_support": sum(x["risk_percent"] >= 50 for x in rows)}
 
     return router

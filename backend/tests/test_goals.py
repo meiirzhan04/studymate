@@ -334,8 +334,7 @@ def test_behind_pace_comes_with_a_concrete_recommendation():
 
 
 def test_goals_are_private_to_the_student():
-    teacher = token("teacher@univ.edu", "teacher123")
-    assert client.put("/api/student/goals", headers=auth(teacher), json={"target_gpa": 3.0}).status_code == 403
+    assert client.post("/api/auth/login", json={"identifier": "teacher@univ.edu", "password": "teacher123"}).status_code == 403
     assert client.put("/api/student/goals", json={"target_gpa": 3.0}).status_code == 401
     _u1, tok1 = breakdown_student()
     _u2, tok2 = breakdown_student()

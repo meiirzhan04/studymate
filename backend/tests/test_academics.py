@@ -179,9 +179,7 @@ def test_goal_input_is_validated():
 
 
 def test_goals_require_a_student():
-    from test_api import token
-    teacher = token("teacher@univ.edu", "teacher123")
-    assert client.get("/api/student/goals", headers=auth(teacher)).status_code == 403
+    assert client.post("/api/auth/login", json={"identifier": "teacher@univ.edu", "password": "teacher123"}).status_code == 403
     assert client.get("/api/student/goals").status_code == 401
 
 

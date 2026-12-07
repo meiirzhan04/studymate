@@ -457,7 +457,7 @@ class SQLiteRepository:
         # Seed initial SDU connection for demo student accounts so attendance & schedule are active
         now_iso = datetime.now(timezone.utc).isoformat()
         exp_time = time.time() + 31536000  # 1 year
-        for uid in (["u-240103118", "u-240103188", "u-240103120"] if sdu_mock.demo_enabled() else []):
+        for uid in (["u-240103118", "u-240103188", "u-240103120"] if os.getenv("ENABLE_DEMO_MODE") == "1" else []):
             db.execute(
                 "INSERT OR REPLACE INTO sdu_connections (user_id, access_token, expires_at, scope, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (uid, sdu_mock.DEMO_ACCESS_TOKEN, exp_time, sdu_mock.DEMO_SCOPE, now_iso)
@@ -1560,9 +1560,10 @@ class SQLiteRepository:
                         grade_val = None  # "IP" etc.: not graded yet
                     course_name = names.get(str(lesson).strip().upper()) or lesson
                     credits_val = g.get("ects") or g.get("credits") or 3   # SDU GPA is ECTS-weighted
-                    # Stable across restarts (built-in hash() is randomized per process)
-                    code_val = lesson if names.get(str(lesson).strip().upper()) else \
-                        f"SDU-{int(hashlib.sha1(str(lesson).encode()).hexdigest(), 16) % 900 + 100}"
+                    # Prefer explicit course_code when SDU/demo provides one; otherwise stable hash fallback
+                    explicit_code = str(g.get("course_code") or "").strip()
+                    code_val = explicit_code or (lesson if names.get(str(lesson).strip().upper()) else
+                                                 f"SDU-{int(hashlib.sha1(str(lesson).encode()).hexdigest(), 16) % 900 + 100}")
 
                     existing_grade = db.execute(
                         "SELECT id, components_json FROM grades WHERE student_id = ? AND course = ?",
