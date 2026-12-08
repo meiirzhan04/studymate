@@ -74,6 +74,15 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=6, max_length=200)
 
 
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    identifier: str = Field(min_length=3, max_length=120)
+    email: Optional[str] = None
+    password: str = Field(min_length=6, max_length=200)
+    role: Optional[str] = "student"
+    cohort: Optional[str] = "CS-2026"
+
+
 class WhatIfComponent(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     weight: float = Field(gt=0.0, le=1.0)
@@ -630,6 +639,29 @@ def reply_to_my_ticket(ticket_id: int, req: SupportMessageRequest, user: Annotat
         raise HTTPException(status_code=404, detail="Request not found")
     repo.add_support_message(ticket_id, "user", req.message.strip(), status="open")
     return {"ok": True, "ticket": repo.get_support_ticket(ticket_id)}
+
+
+@app.post("/api/auth/register")
+def register(req: RegisterRequest):
+    # Only student accounts can be created via public registration
+    forced_role = "student"
+    try:
+        user = repo.create_user(
+            name=req.name,
+            identifier=req.identifier,
+            password=req.password,
+            role=forced_role,
+            cohort=req.cohort or "CS-2026",
+            email=req.email
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    return {
+        "access_token": issue_token(user),
+        "token_type": "bearer",
+        "expires_in": 1800,
+        "user": user
+    }
 
 
 RESET_CODE_TTL = 15 * 60          # a code stays valid for 15 minutes

@@ -31,13 +31,40 @@ def test_student_dashboard_is_scoped_and_calculated():
     assert all(row["student_id"] == "240103118" for row in body["courses"])
 
 
-def test_teacher_and_register_endpoints_are_removed():
+def test_teacher_endpoints_are_removed():
     student = token("240103118", "studymate2026")
-    assert client.post("/api/auth/register", json={"name": "New", "identifier": "new1", "password": "password123"}).status_code in (404, 405)
     assert client.post("/api/sdu/pms/login", json={"username": "demo.teacher", "password": "teacher123"}).status_code in (404, 405)
     assert client.post("/api/sdu/pms/demo").status_code in (404, 405)
     assert client.get("/api/teacher/students", headers=auth(student)).status_code == 404
     assert client.post("/api/auth/login", json={"identifier": "teacher@univ.edu", "password": "teacher123"}).status_code == 403
+
+
+def test_user_self_registration_flow():
+    unique_id = f"alikhan_{secrets.token_hex(4)}@gmail.com"
+    reg_res = client.post("/api/auth/register", json={
+        "name": "Alikhan Baizak",
+        "identifier": unique_id,
+        "password": "securepass2026",
+        "role": "student",
+    })
+    assert reg_res.status_code == 200
+    data = reg_res.json()
+    assert "access_token" in data and data["user"]["name"] == "Alikhan Baizak" and data["user"]["role"] == "student"
+    login_tok = token(unique_id, "securepass2026")
+    dash = client.get("/api/student/dashboard", headers=auth(login_tok)).json()
+    assert len(dash["courses"]) > 0
+
+
+def test_public_registration_cannot_escalate_to_teacher():
+    unique_id = f"imposter_{secrets.token_hex(4)}@univ.edu"
+    res = client.post("/api/auth/register", json={
+        "name": "Imposter User",
+        "identifier": unique_id,
+        "password": "securepassword123",
+        "role": "teacher",
+    })
+    assert res.status_code == 200
+    assert res.json()["user"]["role"] == "student"
 
 
 def test_sdu_student_240103120_login():
