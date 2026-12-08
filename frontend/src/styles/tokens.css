@@ -17,6 +17,7 @@
   --bg:               #F6F7F5;
   --surface:          #FFFFFF;
   --surface-panel:    #F9FAF8;
+  --surface-alt:      #F3F5F7;
   --surface-2:        #EEF0EE;
   --surface-3:        #E2E6E2;
   --sidebar-bg:       #FCFDFC;
@@ -24,6 +25,7 @@
   --border-strong:    #C5CCD5;
 
   /* Ink Typography (WCAG AA+ on --bg and --surface) */
+  --text:             #121B2B;
   --text-primary:     #121B2B;
   --text-secondary:   #404E64;
   --text-muted:       #5F6E85;
@@ -65,6 +67,7 @@
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius:    8px;
+  --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
 
@@ -110,12 +113,14 @@
   --bg:               #0C111A;
   --surface:          #121925;
   --surface-panel:    #0F1621;
+  --surface-alt:      #192232;
   --surface-2:        #192232;
   --surface-3:        #222D41;
   --sidebar-bg:       #0E141E;
   --border:           #202B3D;
   --border-strong:    #30405A;
 
+  --text:             #F1F5F9;
   --text-primary:     #F1F5F9;
   --text-secondary:   #B0BDD0;
   --text-muted:       #8090A8;
