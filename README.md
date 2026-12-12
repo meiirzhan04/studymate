@@ -27,7 +27,6 @@ Open `http://localhost:5173`. The frontend proxies `/api` to FastAPI on port 800
 Demo accounts:
 
 - Student: `student@univ.edu` / `student123`
-- Teacher: `teacher@univ.edu` / `teacher123`
 
 Demo records are seeded automatically into `backend/data/student_monitoring.db`. Passwords are stored as salted PBKDF2 hashes.
 
