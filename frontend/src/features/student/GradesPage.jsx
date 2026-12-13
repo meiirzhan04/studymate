@@ -4,6 +4,7 @@ import { api } from '../../services/api.js'
 import { calcGPA, calcCompletedCredits, ectsOf } from '../../gpa.js'
 import { graduationProgress, semesterSeries, yearSeries } from '../../gradesHistory.js'
 import { courseKey, orderByPins } from '../../study.js'
+import { transcriptFilename, transcriptToCsv } from '../../transcriptCsv.js'
 import { CourseNote, PinToggle, usePins } from '../../StudyTools.jsx'
 import {
   DEGREE_CREDITS,
@@ -304,26 +305,22 @@ export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, u
   const selected = semester ?? latest?.key ?? 'all'
   const visible = selected === 'all' ? groups : groups.filter(g => g.key === selected)
 
+  // Exports the semester on screen (the current one by default), or every semester when "All semesters" is picked
+  const exportSemester = selected === 'all' || groups.some(g => g.key === selected && g.key !== '—') ? selected : 'all'
   const exportCSV = () => {
     if (!transcript.length) return
-    const headers = ['Semester', 'Course Code', 'Course Name', 'ECTS', 'Grade (%)', 'Letter Grade', 'Grade Point', 'Status']
-    const rows = transcript.map(c => [
-      c.semester ?? '',
-      `"${c.course_code ?? ''}"`,
-      `"${c.course_name ?? ''}"`,
-      ectsOf(c),
-      c.grade_percent ?? c.grade ?? '',
-      `"${c.letter_grade ?? ''}"`,
-      c.grade_point != null && !Number.isNaN(Number(c.grade_point)) ? Number(c.grade_point).toFixed(2) : (c.grade_point ?? ''),
-      c.passed ? 'Passed' : 'Unpassed',
-    ])
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
+    const text = transcriptToCsv(transcript, {
+      semester: exportSemester,
+      student: { name: sduData.profile?.fullname || sduData.profile?.full_name, id: sduData.profile?.student_id },
+    })
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
-    link.setAttribute('href', encodeURI(csvContent))
-    link.setAttribute('download', `SDU_Transcript_${sduData.profile?.student_id || 'student'}.csv`)
+    link.href = url
+    link.download = transcriptFilename(transcript, exportSemester)
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   return (
@@ -385,7 +382,13 @@ export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, u
               <Icons.Sliders size={14} /> What-if Planner
             </button>
           )}
-          <button type="button" className="btn-ghost btn-sm" onClick={exportCSV} disabled={!transcript.length}>
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            onClick={exportCSV}
+            disabled={!transcript.length}
+            title={exportSemester === 'all' ? 'Download all semesters as CSV' : `Download Semester ${exportSemester} as CSV`}
+          >
             <Icons.Download size={14} /> Export CSV
           </button>
         </div>
