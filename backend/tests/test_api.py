@@ -1293,6 +1293,29 @@ def test_whatif_rejects_incomplete_or_inconsistent_components():
     assert no_target.status_code == 404
 
 
+def test_whatif_solves_several_components_with_one_score_each():
+    tok = token("240103118", "studymate2026")
+    components = [
+        {"name": "Assignments", "weight": 0.2, "score": 45},
+        {"name": "MT", "weight": 0.3, "score": 50},
+        {"name": "Project", "weight": 0.2, "score": None},
+        {"name": "FIN", "weight": 0.3, "score": None},
+    ]
+    res = whatif(tok, course_code="INF 340", target_score=70, component_names=["Project", "FIN"], components=components)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["needed_score"] == 92.0            # (70 - 9 - 15) / 0.5
+    assert body["feasible"] is True
+    assert body["components"] == ["Project", "FIN"] and body["selected_weight"] == 50.0
+    assert "each of Project and FIN" in body["message"]
+    too_high = whatif(tok, course_code="INF 340", target_score=95, component_names=["Project", "FIN"], components=components)
+    assert too_high.json()["feasible"] is False      # (95 - 24) / 0.5 = 142
+    missing = whatif(tok, course_code="INF 340", target_score=70, component_names=["FIN"], components=components)
+    assert missing.status_code == 400 and "Project" in missing.json()["detail"]
+    none = whatif(tok, course_code="INF 340", target_score=70, components=components)
+    assert none.status_code == 400
+
+
 def whatif_template(tok, code):
     return client.get("/api/student/grades/whatif/template", params={"course_code": code}, headers=auth(tok))
 

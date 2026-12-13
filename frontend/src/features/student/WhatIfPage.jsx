@@ -18,31 +18,34 @@ const WHATIF_SOURCE_HINTS = {
   default: 'SDU shares only the final course grade, so these are typical starting weights. Edit them to match your syllabus.',
 }
 
-const firstUnscored = rows => {
+// Components without a score are the ones to solve for; if every one is empty (or none is), the last one
+const unscored = rows => {
   const missing = rows.map((r, i) => (r.score === '' ? i : -1)).filter(i => i >= 0)
-  if (!missing.length || missing.length === rows.length) return rows.length - 1
-  return missing[0]
+  if (!missing.length || missing.length === rows.length) return [rows.length - 1]
+  return missing
 }
+
+const joinNames = names => (names.length <= 1 ? names[0] || '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 
 const isFullWeight = total => Math.abs(total - 100) < 0.5
 
-function WhatIfRows({ rows, solveIndex, onSolve, onChange, onRemove }) {
+function WhatIfRows({ rows, solving, onToggle, onChange, onRemove }) {
   return (
     <div className="whatif-grid" role="group" aria-label="Assessment components">
-      <span className="whatif-grid-head" title="Which component to solve for">Solve</span>
+      <span className="whatif-grid-head" title="Components to solve for: tick one or several">Solve</span>
       <span className="whatif-grid-head">Component</span>
       <span className="whatif-grid-head">Weight %</span>
       <span className="whatif-grid-head">Your score %</span>
       <span />
       {rows.map((r, i) => {
-        const solving = i === solveIndex
+        const isSolving = solving.includes(i)
         return (
           <React.Fragment key={i}>
             <input
-              type="radio"
-              name="whatif-solve"
-              checked={solving}
-              onChange={() => onSolve(i)}
+              type="checkbox"
+              checked={isSolving}
+              onChange={() => onToggle(i)}
+              disabled={isSolving && solving.length === 1}
               aria-label={`Solve for ${r.name || 'this component'}`}
             />
             <input className="input" value={r.name} maxLength={100} onChange={e => onChange(i, 'name', e.target.value)} aria-label="Component name" />
@@ -53,9 +56,9 @@ function WhatIfRows({ rows, solveIndex, onSolve, onChange, onRemove }) {
               min={0}
               max={100}
               step="any"
-              value={solving ? '' : r.score}
-              placeholder={solving ? '?' : '—'}
-              disabled={solving}
+              value={isSolving ? '' : r.score}
+              placeholder={isSolving ? '?' : '—'}
+              disabled={isSolving}
               onChange={e => onChange(i, 'score', e.target.value)}
               aria-label="Your score percent"
             />
@@ -73,7 +76,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
   const [fetchedCourses, setFetchedCourses] = useState([])
   const [courseCode, setCourseCode] = useState(initialCourse?.code || '')
   const [rows, setRows] = useState(DEFAULT_WHATIF_ROWS)
-  const [solveIndex, setSolveIndex] = useState(DEFAULT_WHATIF_ROWS.length - 1)
+  const [solving, setSolving] = useState([DEFAULT_WHATIF_ROWS.length - 1])
   const [source, setSource] = useState('default')
   const [sourceLabel, setSourceLabel] = useState(null)
   const [target, setTarget] = useState(initialCourse?.target ?? 85)
@@ -112,7 +115,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
     const applyTemplate = (list, nextSource, nextLabel) => {
       if (!active) return
       setRows(list)
-      setSolveIndex(firstUnscored(list))
+      setSolving(unscored(list))
       setSource(nextSource)
       setSourceLabel(nextLabel)
     }
@@ -137,7 +140,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
   const rowsValid = rows.every((r, i) => {
     const weight = Number(r.weight)
     const score = Number(r.score)
-    const scoreOk = i === solveIndex || r.score === '' || (score >= 0 && score <= 100)
+    const scoreOk = solving.includes(i) || r.score === '' || (score >= 0 && score <= 100)
     return r.name.trim() && weight > 0 && weight <= 100 && scoreOk
   })
   const targetOk = target !== '' && Number(target) >= 0 && Number(target) <= 100
@@ -153,7 +156,14 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
   }
   const removeRow = index => {
     setRows(prev => prev.filter((_, i) => i !== index))
-    setSolveIndex(prev => (prev === index ? 0 : prev > index ? prev - 1 : prev))
+    setSolving(prev => {
+      const next = prev.filter(i => i !== index).map(i => (i > index ? i - 1 : i))
+      return next.length ? next : [0]
+    })
+    setResult(null)
+  }
+  const toggleSolve = index => {
+    setSolving(prev => (prev.includes(index) ? (prev.length > 1 ? prev.filter(i => i !== index) : prev) : [...prev, index].sort((a, b) => a - b)))
     setResult(null)
   }
 
@@ -167,11 +177,11 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
         body: JSON.stringify({
           course_code: courseCode,
           target_score: Number(target),
-          component_name: rows[solveIndex].name.trim(),
+          component_names: solving.map(i => rows[i].name.trim()),
           components: rows.map((row, i) => ({
             name: row.name.trim(),
             weight: Number(row.weight) / 100,
-            score: i === solveIndex || row.score === '' ? null : Number(row.score),
+            score: solving.includes(i) || row.score === '' ? null : Number(row.score),
           })),
         }),
       })
@@ -196,7 +206,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
       }))
       if (list.length >= 2) {
         setRows(list)
-        setSolveIndex(firstUnscored(list))
+        setSolving(unscored(list))
         setSource(d.source)
         setSourceLabel(d.label)
         await api('/api/student/grades/whatif/template', token, {
@@ -215,7 +225,8 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
   }
 
   const activeCourseObj = courses.find(c => c.code === courseCode)
-  const solvingRow = rows[solveIndex]
+  const solvingRows = solving.map(i => rows[i]).filter(Boolean)
+  const solvingWeight = Math.round(solvingRows.reduce((sum, r) => sum + (Number(r.weight) || 0), 0) * 10) / 10
 
   return (
     <div className="page page-fade">
@@ -225,7 +236,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
             <div>
               <h2>Assessment weights & scores</h2>
               <p className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-                Choose the assessment to solve for, fill in known scores, and verify weights total 100%.
+                Tick one or more assessments to solve for, fill in the scores you already have, and check that weights total 100%.
               </p>
             </div>
           </header>
@@ -255,8 +266,8 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
             <>
               <WhatIfRows
                 rows={rows}
-                solveIndex={solveIndex}
-                onSolve={i => { setSolveIndex(i); setResult(null) }}
+                solving={solving}
+                onToggle={toggleSolve}
                 onChange={updateRow}
                 onRemove={removeRow}
               />
@@ -309,9 +320,11 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
             />
           </label>
 
-          {!loadingComp && solvingRow && (
+          {!loadingComp && solvingRows.length > 0 && (
             <p className="muted" style={{ fontSize: 12.5 }}>
-              Solving for <strong style={{ color: 'var(--text-primary)' }}>{solvingRow.name || 'selected component'}</strong> ({solvingRow.weight || 0}% weight) to reach <strong className="tabular" style={{ color: 'var(--text-primary)' }}>{target || 0}%</strong>.
+              Solving for <strong style={{ color: 'var(--text-primary)' }}>{joinNames(solvingRows.map(r => r.name || 'component'))}</strong>{' '}
+              ({solvingWeight}% weight{solvingRows.length > 1 ? ' in total, same score on each' : ''}) to reach{' '}
+              <strong className="tabular" style={{ color: 'var(--text-primary)' }}>{target || 0}%</strong>.
             </p>
           )}
 
@@ -329,6 +342,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
                   {needed != null && Number.isFinite(Number(needed)) && (
                     <span className={`whatif-result-score ${result.feasible ? 'tone-success' : 'tone-danger'}`}>
                       {Number(needed).toFixed(1)}%
+                      {(result.components?.length ?? 0) > 1 && <small className="whatif-result-each"> on each</small>}
                     </span>
                   )}
                   <Pill tone={result.feasible ? 'success' : 'danger'}>
