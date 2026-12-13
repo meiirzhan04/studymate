@@ -18,21 +18,17 @@ const WHATIF_SOURCE_HINTS = {
   default: 'SDU shares only the final course grade, so these are typical starting weights. Edit them to match your syllabus.',
 }
 
-// Components without a score are the ones to solve for; if every one is empty (or none is), the last one
-const unscored = rows => {
-  const missing = rows.map((r, i) => (r.score === '' ? i : -1)).filter(i => i >= 0)
-  if (!missing.length || missing.length === rows.length) return [rows.length - 1]
-  return missing
-}
+// The planner solves for every component whose score is still empty: one, two or more
+const unscored = rows => rows.map((r, i) => (String(r.score ?? '').trim() === '' ? i : -1)).filter(i => i >= 0)
 
 const joinNames = names => (names.length <= 1 ? names[0] || '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 
 const isFullWeight = total => Math.abs(total - 100) < 0.5
 
-function WhatIfRows({ rows, solving, onToggle, onChange, onRemove }) {
+function WhatIfRows({ rows, solving, onChange, onRemove }) {
   return (
     <div className="whatif-grid" role="group" aria-label="Assessment components">
-      <span className="whatif-grid-head" title="Components to solve for: tick one or several">Solve</span>
+      <span className="whatif-grid-head" title="Components with an empty score are solved for">Solve</span>
       <span className="whatif-grid-head">Component</span>
       <span className="whatif-grid-head">Weight %</span>
       <span className="whatif-grid-head">Your score %</span>
@@ -41,13 +37,13 @@ function WhatIfRows({ rows, solving, onToggle, onChange, onRemove }) {
         const isSolving = solving.includes(i)
         return (
           <React.Fragment key={i}>
-            <input
-              type="checkbox"
-              checked={isSolving}
-              onChange={() => onToggle(i)}
-              disabled={isSolving && solving.length === 1}
-              aria-label={`Solve for ${r.name || 'this component'}`}
-            />
+            <span
+              className={`whatif-solve-mark ${isSolving ? 'is-solving' : ''}`}
+              title={isSolving ? 'No score yet: the planner calculates it' : 'Score entered'}
+              aria-label={isSolving ? `${r.name || 'Component'}: solved for` : `${r.name || 'Component'}: score entered`}
+            >
+              {isSolving ? '?' : <Icons.Check size={13} />}
+            </span>
             <input className="input" value={r.name} maxLength={100} onChange={e => onChange(i, 'name', e.target.value)} aria-label="Component name" />
             <input className="input tabular" type="number" min={0} max={100} step="any" value={r.weight} onChange={e => onChange(i, 'weight', e.target.value)} aria-label="Weight percent" />
             <input
@@ -56,9 +52,8 @@ function WhatIfRows({ rows, solving, onToggle, onChange, onRemove }) {
               min={0}
               max={100}
               step="any"
-              value={isSolving ? '' : r.score}
-              placeholder={isSolving ? '?' : '—'}
-              disabled={isSolving}
+              value={r.score}
+              placeholder="?"
               onChange={e => onChange(i, 'score', e.target.value)}
               aria-label="Your score percent"
             />
@@ -76,7 +71,6 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
   const [fetchedCourses, setFetchedCourses] = useState([])
   const [courseCode, setCourseCode] = useState(initialCourse?.code || '')
   const [rows, setRows] = useState(DEFAULT_WHATIF_ROWS)
-  const [solving, setSolving] = useState([DEFAULT_WHATIF_ROWS.length - 1])
   const [source, setSource] = useState('default')
   const [sourceLabel, setSourceLabel] = useState(null)
   const [target, setTarget] = useState(initialCourse?.target ?? 85)
@@ -115,7 +109,6 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
     const applyTemplate = (list, nextSource, nextLabel) => {
       if (!active) return
       setRows(list)
-      setSolving(unscored(list))
       setSource(nextSource)
       setSourceLabel(nextLabel)
     }
@@ -136,6 +129,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
     return () => { active = false }
   }, [courseCode, token])
 
+  const solving = unscored(rows)
   const weightTotal = rows.reduce((sum, r) => sum + (Number(r.weight) || 0), 0)
   const rowsValid = rows.every((r, i) => {
     const weight = Number(r.weight)
@@ -144,7 +138,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
     return r.name.trim() && weight > 0 && weight <= 100 && scoreOk
   })
   const targetOk = target !== '' && Number(target) >= 0 && Number(target) <= 100
-  const canCalculate = !loading && !loadingComp && rowsValid && targetOk && isFullWeight(weightTotal) && Boolean(courseCode)
+  const canCalculate = !loading && !loadingComp && rowsValid && targetOk && isFullWeight(weightTotal) && Boolean(courseCode) && solving.length > 0
 
   const updateRow = (index, field, value) => {
     setRows(prev => prev.map((r, i) => (i === index ? { ...r, [field]: value } : r)))
@@ -156,14 +150,6 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
   }
   const removeRow = index => {
     setRows(prev => prev.filter((_, i) => i !== index))
-    setSolving(prev => {
-      const next = prev.filter(i => i !== index).map(i => (i > index ? i - 1 : i))
-      return next.length ? next : [0]
-    })
-    setResult(null)
-  }
-  const toggleSolve = index => {
-    setSolving(prev => (prev.includes(index) ? (prev.length > 1 ? prev.filter(i => i !== index) : prev) : [...prev, index].sort((a, b) => a - b)))
     setResult(null)
   }
 
@@ -206,7 +192,6 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
       }))
       if (list.length >= 2) {
         setRows(list)
-        setSolving(unscored(list))
         setSource(d.source)
         setSourceLabel(d.label)
         await api('/api/student/grades/whatif/template', token, {
@@ -236,7 +221,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
             <div>
               <h2>Assessment weights & scores</h2>
               <p className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-                Tick one or more assessments to solve for, fill in the scores you already have, and check that weights total 100%.
+                Enter the scores you already have and leave the rest empty: the planner calculates the score you need on each empty one. Weights must total 100%.
               </p>
             </div>
           </header>
@@ -267,7 +252,6 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
               <WhatIfRows
                 rows={rows}
                 solving={solving}
-                onToggle={toggleSolve}
                 onChange={updateRow}
                 onRemove={removeRow}
               />
@@ -320,6 +304,11 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
             />
           </label>
 
+          {!loadingComp && rows.length > 0 && solvingRows.length === 0 && (
+            <p className="whatif-warn" style={{ fontSize: 12.5 }}>
+              Every score is filled in. Clear the score of the assessment(s) you still need to take.
+            </p>
+          )}
           {!loadingComp && solvingRows.length > 0 && (
             <p className="muted" style={{ fontSize: 12.5 }}>
               Solving for <strong style={{ color: 'var(--text-primary)' }}>{joinNames(solvingRows.map(r => r.name || 'component'))}</strong>{' '}
