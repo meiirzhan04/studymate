@@ -76,7 +76,7 @@ export function getStudentPageMeta(tab, { firstName = '', connected = false, cla
     attendance:    ['Attendance', connected ? 'Course absence rates vs. the 30% SDU FX limit' : 'Track attendance across your courses'],
     tasks:         ['Tasks & Deadlines', 'Moodle deadlines and your personal study checklist'],
     risk:          ['Academic Risk', 'Grades, attendance and deadlines that need attention'],
-    insights:      ['Analytics & Insights', 'Subject comparisons, study plan, and tutoring'],
+    insights:      ['Analytics & Insights', 'Subject comparisons, difficult subjects forecast, and study plan'],
     goals:         ['Goals', 'Track progress and plan targets for this term'],
     'what-if':     ['What-if Planner', 'Calculate the assessment score you need to reach your target'],
     focus:         ['Focus Timer', 'Run a distraction-free study session'],

@@ -3,10 +3,9 @@ import {
   Bar, BarChart, Cell, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { api } from '../../services/api.js'
-import { nextWeekdaySlots } from '../../utils/format.js'
 import { Icons } from '../../components/ui/Icons.jsx'
 import {
-  EmptyState, KpiBand, KpiCell, Modal, PageLoader, ProgressBar, Segmented, SemesterPicker, Status, Tabs,
+  EmptyState, KpiBand, KpiCell, PageLoader, ProgressBar, Segmented, SemesterPicker, Tabs,
 } from '../../components/ui/Primitives.jsx'
 import { SduOnboardCard } from '../auth/SduOnboardCard.jsx'
 import { DifficultForecast } from '../monitoring/AcademicRiskPage.jsx'
@@ -22,69 +21,6 @@ const fmtScore = v => (v == null ? '—' : `${Math.round(v * 10) / 10}`)
 const fmtDelta = (v, unit = '') => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v * 100) / 100)}${unit}`)
 const deltaTone = v => (v == null || v === 0 ? 'neutral' : v > 0 ? 'success' : 'danger')
 const truncate = (text, max = 26) => (text && text.length > max ? `${text.slice(0, max - 1)}…` : text || '')
-
-function TutoringModal({ token, courses, defaultCourse, onClose, onCreated }) {
-  const slots = useMemo(() => nextWeekdaySlots(), [])
-  const [course, setCourse] = useState(defaultCourse || courses[0] || '')
-  const [time, setTime] = useState(slots[0])
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-
-  const submit = async e => {
-    e.preventDefault()
-    setBusy(true); setErr('')
-    try {
-      await api('/api/student/tutoring', token, {
-        method: 'POST',
-        body: JSON.stringify({ course, preferred_time: time, note: note || null }),
-      })
-      onCreated()
-      onClose()
-    } catch (e2) {
-      setErr(e2.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Modal
-      title="Request tutoring"
-      subtitle="Your teacher sees the request and confirms a time"
-      onClose={onClose}
-      busy={busy}
-    >
-      <form onSubmit={submit}>
-        <div className="modal-body">
-          <label>
-            Course
-            <select value={course} onChange={e => setCourse(e.target.value)}>
-              {courses.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </label>
-          <label>
-            Preferred time
-            <select value={time} onChange={e => setTime(e.target.value)}>
-              {slots.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </label>
-          <label>
-            What do you need help with? (optional)
-            <textarea rows={3} value={note} onChange={e => setNote(e.target.value)} maxLength={300} />
-          </label>
-          {err && <div className="alert-box alert-danger">{err}</div>}
-        </div>
-        <div className="modal-foot">
-          <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={busy || !course}>
-            {busy ? 'Sending…' : 'Send request'}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
 
 const RESOURCE_LABELS = { video: 'Lectures', practice: 'Practice', library: 'Library' }
 
@@ -458,7 +394,7 @@ function ConsistencyCard({ consistency }) {
   )
 }
 
-function InsightsTab({ data, ranked, stats, consistency, threshold, onThreshold, onToggle, onTutor }) {
+function InsightsTab({ data, ranked, stats, consistency, threshold, onThreshold, onToggle }) {
   const weak = data.weak_subjects || []
   const plan = data.study_plan || { tasks: [], done: 0, total: 0 }
   return (
@@ -489,7 +425,6 @@ function InsightsTab({ data, ranked, stats, consistency, threshold, onThreshold,
               <div key={w.course} className="insights-plan-card">
                 <div className="plan-head">
                   <b>{w.course}</b>
-                  <button type="button" className="link-btn" onClick={() => onTutor(w.course)}>Request tutoring</button>
                 </div>
                 <ul className="task-list">
                   {plan.tasks.filter(t => t.course === w.course).map(t => (
@@ -507,27 +442,6 @@ function InsightsTab({ data, ranked, stats, consistency, threshold, onThreshold,
           </div>
         </section>
       )}
-
-      {data.tutoring_requests?.length > 0 && (
-        <section className="section-open">
-          <header className="section-head">
-            <h2>Tutoring requests</h2>
-          </header>
-          <div className="sheet">
-            <ul className="course-list">
-              {data.tutoring_requests.map(r => (
-                <li key={r.id} className="course-row request-row">
-                  <div className="course-main">
-                    <b>{r.course}</b>
-                    <span>{r.preferred_time}{r.note ? ` · ${r.note}` : ''}</span>
-                  </div>
-                  <Status tone="warning">Requested</Status>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      )}
     </div>
   )
 }
@@ -537,7 +451,6 @@ export function InsightsPage({ token, sduStatus, onConnect }) {
   const [err, setErr] = useState('')
   const [tab, setTab] = useState('performance') // 'performance' | 'comparison' | 'insights'
   const [term, setTerm] = useState(null)
-  const [tutoringFor, setTutoringFor] = useState(null)
   const [threshold, setThreshold] = useState(PASS)
 
   const load = useCallback((nextTerm) => {
@@ -598,11 +511,9 @@ export function InsightsPage({ token, sduStatus, onConnect }) {
   })() : null)
   const semesters = (data.semesters || []).map(s => ({ ...s, isCurrent: s.term === data.current_term }))
   const semesterOptions = semesters.map(s => ({ value: s.term, label: SemesterOption(s) })).reverse()
-  const courseNames = ranked.map(r => r.course)
   const hasSemester = data.selected_term != null
   const average = stats?.average ?? null
   const weakCount = (data.weak_subjects || []).length
-  const tutorDefault = (data.weak_subjects || [])[0]?.course || courseNames[0] || ''
 
   return (
     <div className="page page-fade">
@@ -620,11 +531,6 @@ export function InsightsPage({ token, sduStatus, onConnect }) {
         <div className="toolbar-end" style={{ gap: 8 }}>
           {hasSemester && tab !== 'comparison' && (
             <SemesterPicker align="right" value={data.selected_term} options={semesterOptions} onChange={setTerm} />
-          )}
-          {courseNames.length > 0 && (
-            <button type="button" className="btn-ghost btn-sm" onClick={() => setTutoringFor(tutorDefault)}>
-              <Icons.Mail size={14} /> Request tutoring
-            </button>
           )}
         </div>
       </div>
@@ -649,19 +555,8 @@ export function InsightsPage({ token, sduStatus, onConnect }) {
             threshold={threshold}
             onThreshold={setThreshold}
             onToggle={toggle}
-            onTutor={setTutoringFor}
           />
         </div>
-      )}
-
-      {tutoringFor !== null && (
-        <TutoringModal
-          token={token}
-          courses={courseNames.length ? courseNames : [tutoringFor]}
-          defaultCourse={tutoringFor}
-          onClose={() => setTutoringFor(null)}
-          onCreated={() => load(term)}
-        />
       )}
     </div>
   )
