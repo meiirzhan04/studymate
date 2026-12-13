@@ -9,6 +9,7 @@ import {
   EmptyState, KpiBand, KpiCell, Modal, PageLoader, ProgressBar, Segmented, SemesterPicker, Status, Tabs,
 } from '../../components/ui/Primitives.jsx'
 import { SduOnboardCard } from '../auth/SduOnboardCard.jsx'
+import { DifficultForecast } from '../monitoring/AcademicRiskPage.jsx'
 
 // Grade bands (pass 50, regular scholarship 70, increased scholarship 90). Hex so charts read the same in both themes.
 const BAND_COLORS = { red: '#DC2626', amber: '#D97706', blue: '#1B4D8E', green: '#15803D', grey: '#D9DDE5' }
@@ -127,7 +128,7 @@ function SemesterOption(s) {
   return `${s.label}${tags.length ? ` · ${tags.join(', ')}` : ''}`
 }
 
-function PerformanceTab({ data, stats, ranked, average }) {
+function PerformanceTab({ data, stats, ranked, average, token }) {
   const chartData = useMemo(() => [...ranked].sort((a, b) => b.score - a.score), [ranked])
   const distribution = stats?.distribution || {}
   const donut = [
@@ -255,6 +256,8 @@ function PerformanceTab({ data, stats, ranked, average }) {
           ) : <p className="muted">{ranked.length ? 'Only the strongest subjects are graded so far.' : 'No graded subjects yet.'}</p>}
         </section>
       </div>
+
+      <DifficultForecast api={api} token={token} />
     </div>
   )
 }
@@ -630,7 +633,7 @@ export function InsightsPage({ token, sduStatus, onConnect }) {
         <EmptyState title="Awaiting grades" text="Analytics appear after your first SDU sync." />
       ) : tab === 'performance' ? (
         ranked.length || stats?.ungraded ? (
-          <PerformanceTab data={data} stats={stats} ranked={ranked} average={average} />
+          <PerformanceTab data={data} stats={stats} ranked={ranked} average={average} token={token} />
         ) : (
           <EmptyState title="Awaiting grades" text="Scores appear here once SDU publishes grades for this semester." />
         )

@@ -20,12 +20,12 @@ test('each notification type lands in exactly one inbox category', () => {
   assert.equal(notifCategory('missed_deadline'), 'deadlines')
   assert.equal(notifCategory('goal'), 'goals')
   assert.equal(notifCategory('risk_alert'), 'risk')
-  assert.equal(notifCategory('support_reply'), 'other')
+  assert.equal(notifCategory('support_reply'), 'support')
 })
 
 test('counts are the real totals per filter, not the search result', () => {
   const counts = filterCounts(ITEMS)
-  assert.deepEqual(counts, { all: 6, unread: 3, risk: 1, attendance: 1, grades: 1, deadlines: 1, goals: 1 })
+  assert.deepEqual(counts, { all: 6, unread: 3, risk: 1, attendance: 1, grades: 1, deadlines: 1, goals: 1, support: 1 })
   // The inbox passes the full list here, so typing a search never changes the filter counts
   assert.equal(filterCounts(ITEMS).all, 6)
 })

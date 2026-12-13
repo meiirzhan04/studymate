@@ -7,7 +7,7 @@ export const NOTIFICATION_SWITCHES = [
   { key: 'grades', label: 'Grade warnings', hint: 'Current grades below 50%.' },
   { key: 'deadlines', label: 'Deadline reminders', hint: 'Unsubmitted deadlines due within 48 hours.' },
   { key: 'goals', label: 'Academic goal notifications', hint: 'Current grades below your course targets.' },
-  { key: 'email', label: 'Email notifications', hint: 'Send these warnings to your student email. Off stops all warning emails.' },
+  { key: 'email', label: 'Email alerts (high risk & warnings)', hint: 'Send email alerts for high academic risk and enabled warnings to your student email. Off stops all warning emails.' },
 ]
 
 const PREFS_PATH = '/api/student/notification-preferences'

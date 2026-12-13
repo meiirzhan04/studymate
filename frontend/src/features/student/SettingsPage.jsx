@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { api } from '../../services/api.js'
 import { initials } from '../../utils/format.js'
 import { Icons } from '../../components/ui/Icons.jsx'
@@ -35,6 +35,10 @@ export function SettingsPage({
   const [savingName, setSavingName] = useState(false)
   const [nameMsg, setNameMsg] = useState('')
   const [nameErr, setNameErr] = useState('')
+
+  useEffect(() => {
+    setNameInput(user?.name || '')
+  }, [user?.name])
 
   const p = sduData?.profile || {}
   const connected = !!sduStatus?.connected
@@ -91,9 +95,9 @@ export function SettingsPage({
             <>
               <section className="settings-surface">
                 <div className="settings-identity">
-                  <div className="avatar avatar-lg">{initials(p.fullname || user?.name)}</div>
+                  <div className="avatar avatar-lg">{initials(user?.name || p.fullname)}</div>
                   <div className="settings-identity-copy">
-                    <h2>{p.fullname || user?.name}</h2>
+                    <h2>{user?.name || p.fullname}</h2>
                     <div className="settings-identity-meta">
                       <span>SDU Student Account</span>
                     </div>
@@ -213,6 +217,11 @@ export function SettingsPage({
                   </div>
                 </div>
                 <div className="connection-actions">
+                  {moodleAvailable && deadlines?.refresh && (
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => deadlines.refresh()}>
+                      <Icons.Refresh size={14} /> Sync now
+                    </button>
+                  )}
                   <button type="button" className={moodleAvailable ? 'btn-ghost btn-sm' : 'btn-primary btn-sm'} onClick={onOpenMoodle} disabled={!connected}>
                     {moodleAvailable ? 'Manage Moodle' : moodleConnected ? 'Reconnect Moodle' : 'Connect Moodle'}
                   </button>

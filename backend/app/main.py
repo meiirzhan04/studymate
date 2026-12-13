@@ -163,6 +163,16 @@ def issue_token(user: dict) -> str:
     return f"{body}.{sign(body)}"
 
 
+def _live_user_name(user_id: str, fallback: str) -> str:
+    try:
+        row = repo.get_user_by_id(user_id)
+        if row and row.get("name"):
+            return row["name"]
+    except Exception:
+        pass
+    return fallback
+
+
 def current_user(authorization: Annotated[Optional[str], Header()] = None) -> User:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -174,7 +184,8 @@ def current_user(authorization: Annotated[Optional[str], Header()] = None) -> Us
         payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         if payload["exp"] < time.time() or admin.is_admin_payload(payload):
             raise ValueError
-        return User(id=payload["sub"], name=payload["name"], role=payload["role"], student_id=payload.get("student_id"), teacher_id=payload.get("teacher_id"))
+        live_name = _live_user_name(payload["sub"], payload["name"])
+        return User(id=payload["sub"], name=live_name, role=payload["role"], student_id=payload.get("student_id"), teacher_id=payload.get("teacher_id"))
     except (ValueError, KeyError, json.JSONDecodeError):
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
@@ -190,7 +201,8 @@ def optional_current_user(authorization: Annotated[Optional[str], Header()] = No
         payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         if payload["exp"] < time.time() or admin.is_admin_payload(payload):
             return None
-        return User(id=payload["sub"], name=payload["name"], role=payload["role"], student_id=payload.get("student_id"), teacher_id=payload.get("teacher_id"))
+        live_name = _live_user_name(payload["sub"], payload["name"])
+        return User(id=payload["sub"], name=live_name, role=payload["role"], student_id=payload.get("student_id"), teacher_id=payload.get("teacher_id"))
     except Exception:
         return None
 
@@ -1259,9 +1271,10 @@ async def sdu_sync(user: Annotated[User, Depends(current_user)], auto: bool = Qu
 
     if sdu_mock.is_demo_connection(conn):
         demo_profile = sdu_mock.profile()
+        if user.name:
+            demo_profile["fullname"] = user.name
         if user.student_id != sdu_mock.DEMO_PROFILE["student_id"]:
             demo_profile["student_id"] = user.student_id or demo_profile["student_id"]
-            demo_profile["fullname"] = user.name
             demo_profile["email"] = None
         demo_grades, demo_attendance = sdu_mock.grades().get("grades"), sdu_mock.attendance().get("attendance")
         demo_transcript = sdu_mock.transcript().get("courses")
@@ -2524,9 +2537,10 @@ app.include_router(monitoring_api.build_router(
 
 
 @app.get("/api/monitoring/forecast")
-def monitoring_forecast(user: Annotated[User, Depends(require_role("student"))], semester: str = Query("spring-2026"), limit: int = Query(5, ge=1, le=12)):
+def monitoring_forecast(user: Annotated[User, Depends(require_role("student"))], semester: Optional[str] = Query(None), limit: int = Query(5, ge=1, le=12)):
     """Forecast chart data for the hardest subjects: lowest current scores first, with the final-grade range
     from the existing forecast and each course's attendance standing from the class-hour counts."""
+    semester = semester or current_semester(user.id) or "spring-2026"
     base = student_forecast(user, semester)["items"]
     inputs = monitoring_api.student_inputs(user.id, user.student_id)
     standing = {c["code"]: c for c in monitoring.safe_to_skip(inputs["courses"])["items"]}

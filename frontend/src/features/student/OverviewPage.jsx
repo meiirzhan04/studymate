@@ -10,7 +10,7 @@ import {
 } from '../../utils/academics.js'
 import { DAY_SHORT, courseTitle, dueLabel, fmtDate, lessonType, stripTeacher, timeOfDay } from '../../utils/format.js'
 import { Icons } from '../../components/ui/Icons.jsx'
-import { EmptyState, KpiBand, KpiCell, ProgressBar, SemesterPicker, SkeletonDashboard, Status } from '../../components/ui/Primitives.jsx'
+import { EmptyState, KpiBand, KpiCell, Pill, ProgressBar, SemesterPicker, SkeletonDashboard, Status } from '../../components/ui/Primitives.jsx'
 import { SduOnboardCard } from '../auth/SduOnboardCard.jsx'
 
 /* Overview V2 — SDU Campus Architectural Hero + Weighted Academic Summary Band
@@ -331,6 +331,30 @@ export function OverviewPage({
               />
             )}
           </div>
+
+          {riskSummary && (
+            <div className="rail-panel" aria-label="AI risk summary">
+              <header className="section-head" style={{ marginBottom: 8 }}>
+                <h2>AI risk summary</h2>
+                <Pill tone={riskSummary.level === 'high' ? 'danger' : riskSummary.level === 'medium' ? 'warning' : 'success'}>
+                  {riskSummary.risk_percent}% · {riskSummary.level === 'high' ? 'High' : riskSummary.level === 'medium' ? 'Moderate' : 'Low'}
+                </Pill>
+              </header>
+              <p className="muted" style={{ fontSize: 13, lineHeight: 1.5, margin: '0 0 8px' }}>
+                {conciseRiskReason(riskSummary.reasons?.[0]?.text) || riskSummary.summary}
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                {riskSummary.predicted_gpa != null && (
+                  <span className="muted tabular" style={{ fontSize: 12.5 }}>
+                    Predicted GPA: <strong style={{ color: 'var(--text-primary)' }}>{Number(riskSummary.predicted_gpa).toFixed(2)}</strong>
+                  </span>
+                )}
+                <button type="button" className="link-btn" onClick={() => setTab('risk')}>
+                  View SHAP analysis <Icons.ArrowRight size={13} />
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="section-open">
             <span className="overview-eyebrow" style={{ marginBottom: 8 }}>Quick tools</span>

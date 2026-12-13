@@ -117,7 +117,7 @@ export function StudentWorkspace({ token, user, logout, onUpdateUser, theme, tog
     setTab('what-if')
   }
 
-  const firstName = (sduData.profile?.fullname || user.name || '').split(' ')[0]
+  const firstName = (user?.name || sduData.profile?.fullname || '').split(' ')[0]
   const [title, subtitle] = getStudentPageMeta(tab, {
     firstName,
     connected,

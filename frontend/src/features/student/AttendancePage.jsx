@@ -83,17 +83,27 @@ function Simulator({ course }) {
   if (!sim || max <= 0) return null
   const ok = course.goal == null || sim.attendanceAfter >= course.goal
   const tone = ok ? 'att-ok' : 'att-warn'
+  const absenceAfter = Math.round((100 - sim.attendanceAfter) * 10) / 10
   return (
     <section className="att-sim" aria-label="Attendance simulator">
       <h3>Attendance simulator</h3>
-      <div className="att-sim-head"><span>Hours to skip</span><b>{value} h</b></div>
+      <div className="att-sim-head" style={{ userSelect: 'none' }}>
+        <span>Hours to skip</span>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => setSkip(Math.max(0, value - 1))} disabled={value <= 0} aria-label="Decrease hours to skip">−</button>
+          <b>{value} h</b>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => setSkip(Math.min(max, value + 1))} disabled={value >= max} aria-label="Increase hours to skip">+</button>
+        </div>
+      </div>
       <input aria-label="Hours to skip" className="att-range" type="range" min={0} max={max} step={1} value={value}
+        onMouseDown={e => e.stopPropagation()}
         onChange={e => setSkip(Number(e.target.value))} />
       <dl>
         <div><dt>Current attendance*</dt><dd>{pct(course.attendance)}</dd></div>
         <div><dt>Attendance after skipping</dt><dd className={tone}>{pct(sim.attendanceAfter)}</dd></div>
+        <div><dt>Absence after skipping</dt><dd className={absenceAfter >= ABSENCE_LIMIT ? 'att-bad' : ''}>{pct(absenceAfter)}</dd></div>
         <div><dt>Your goal</dt><dd>{course.goal == null ? 'Not set' : `${course.goal}%`}</dd></div>
-        <div><dt>FX status</dt><dd>{sim.fxStatus}</dd></div>
+        <div><dt>FX status</dt><dd className={absenceAfter >= ABSENCE_LIMIT ? 'att-bad' : ''}>{sim.fxStatus}</dd></div>
         <div><dt>Goal status</dt><dd className={tone}>{sim.goalStatus ?? 'No goal set'}</dd></div>
       </dl>
       <ProgressBar pct={sim.attendanceAfter} tone={ok ? 'success' : 'warning'} />
@@ -161,6 +171,7 @@ function CourseDetail({ course }) {
         <section className="att-panel">
           <h3>Absence allowance</h3>
           <dl className="att-rows">
+            <div><dt>Current absence rate</dt><dd className={attendance != null && (100 - attendance) >= ABSENCE_LIMIT ? 'att-bad' : ''}>{attendance == null ? '—' : `${pct(Math.round((100 - attendance) * 10) / 10)}${absent != null && total != null ? ` (${hours(absent)} of ${hours(total)})` : ''}`}</dd></div>
             <div><dt>Can miss without FX</dt><dd>{plan.canMissWithoutFx == null ? '—' : hours(plan.canMissWithoutFx)}</dd></div>
             <div><dt>Can miss to keep {goal == null ? 'goal' : `${goal}% goal`}</dt><dd className="att-accent">{goal == null ? 'Set a goal in Goals' : plan.canMissToKeepGoal == null ? '—' : hours(plan.canMissToKeepGoal)}</dd></div>
             <div><dt>Remaining scheduled hours</dt><dd>{hours(upcoming)}</dd></div>
@@ -183,7 +194,7 @@ function CourseDetail({ course }) {
 }
 
 function AttendanceCourse({ course }) {
-  const { status, attendance, attendanceSource, absent, goal, upcoming, plan } = course
+  const { status, attendance, attendanceSource, absent, total, goal, upcoming, plan } = course
   return (
     <li>
       <details className="att-course" name="attendance-courses">
@@ -195,7 +206,11 @@ function AttendanceCourse({ course }) {
             {attendance != null && <ProgressBar pct={attendance} tone={status.tone === 'neutral' ? 'accent' : status.tone} />}
             {attendanceSource && <small>{attendanceSource}</small>}
           </span>
-          <span className="att-cell"><span className="att-label">Absent</span><b>{hours(absent)}</b></span>
+          <span className="att-cell">
+            <span className="att-label">Absent</span>
+            <b>{hours(absent)}</b>
+            {attendance != null && total != null && <small>{pct(Math.round((100 - attendance) * 10) / 10)} of {hours(total)}</small>}
+          </span>
           <span className="att-cell"><span className="att-label">Goal</span><b>{goal == null ? '—' : `${goal}%`}</b></span>
           <span className="att-cell"><span className="att-label">Upcoming</span><b>{hours(upcoming)}</b></span>
           <span className="att-cell">
@@ -213,13 +228,15 @@ function AttendanceCourse({ course }) {
 
 export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduStatus, syncError, onConnect, onSync }) {
   const [goal, setGoal] = useState(null)
+  const [goalLoading, setGoalLoading] = useState(Boolean(token))
   const [goalError, setGoalError] = useState(false)
   const connected = sduStatus?.connected
   const rows = sduData?.attendance || []
 
   useEffect(() => {
-    if (!token) return
+    if (!token) { setGoalLoading(false); return }
     let active = true
+    setGoalLoading(true)
     setGoalError(false)
     api('/api/student/goals', token)
       .then(data => {
@@ -228,6 +245,7 @@ export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduSta
         setGoal(data?.goal?.target_attendance != null && Number.isFinite(value) ? value : null)
       })
       .catch(() => { if (active) setGoalError(true) })
+      .finally(() => { if (active) setGoalLoading(false) })
     return () => { active = false }
   }, [token, syncVersion])
 
@@ -265,8 +283,8 @@ export function AttendancePage({ token, syncVersion, sduData, sduLoading, sduSta
           <KpiBand compact label="Attendance summary">
             <KpiCell lead label="Current attendance" value={pct(figures.attendance)}
               foot={figures.courses ? `Across ${figures.courses} ${figures.courses === 1 ? 'course' : 'courses'}` : 'No attendance rates available'} />
-            <KpiCell label="Attendance goal" value={goal == null ? '—' : `${goal}%`}
-              foot={goalError ? 'Goal is temporarily unavailable' : goal == null ? 'Not set. Set it in Goals.' : 'From your Goals'} />
+            <KpiCell label="Attendance goal" value={goalLoading ? '…' : goal == null ? '—' : `${goal}%`}
+              foot={goalLoading ? 'Loading goal…' : goalError ? 'Goal is temporarily unavailable' : goal == null ? 'Not set. Set it in Goals.' : 'From your Goals'} />
             <KpiCell label="Confirmed absent hours" value={hours(figures.absent)}
               foot="Excludes unmarked and upcoming hours" />
           </KpiBand>

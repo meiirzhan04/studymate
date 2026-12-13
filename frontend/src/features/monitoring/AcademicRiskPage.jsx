@@ -6,6 +6,7 @@ import {
   ABSENCE_PERIODS, RISK_TABS, absenceCourseOptions, absenceTrend, attendanceFactors, attendanceRisk, deadlineFactors, deadlinePriority,
   freshnessLines, gradeFactors, gradeRisk, latestTimestamp, nearestDeadlines, remainingLabel,
 } from '../../academicRisk.js'
+import { RISK_TONE, riskTone } from '../../monitoring.js'
 import { Icons } from '../../components/ui/Icons.jsx'
 import { EmptyState, PageLoader, Pill, ProgressBar, Segmented, Status } from '../../components/ui/Primitives.jsx'
 import { SduOnboardCard } from '../auth/SduOnboardCard.jsx'
@@ -351,6 +352,135 @@ function DeadlineTab({ model, deadlines, now, onSelectTab }) {
   )
 }
 
+const FACTOR_TITLES = {
+  attendance_pressure: 'Absence allowance used',
+  max_absence_pct: 'Closest course to 30% FX limit',
+  absent_hours: 'Confirmed missed hours',
+  pending_hours: 'Unmarked hours',
+  avg_grade: 'Overall grade average',
+  min_grade: 'Lowest course score',
+  grade_trend: 'Semester grade trend',
+  missed_deadlines: 'Overdue assignments',
+  low_grade_courses: 'Courses below passing mark',
+}
+
+function useMlOverview(api, token, version) {
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    if (!token) return
+    let active = true
+    api('/api/monitoring/overview', token)
+      .then(res => { if (active) setData(res || null) })
+      .catch(() => { if (active) setData(null) })
+    return () => { active = false }
+  }, [api, token, version])
+  return data
+}
+
+function riskLevelLabel(level, fx) {
+  if (fx) return 'FX danger'
+  if (level === 'high') return 'High risk'
+  if (level === 'medium') return 'Moderate risk'
+  return 'Low risk'
+}
+
+function MlRiskSummary({ risk }) {
+  if (!risk) return null
+  const tone = riskTone(risk.risk_percent)
+  const reasons = (risk.reasons || []).slice(0, 3)
+  const helping = (risk.helping || []).slice(0, 3)
+  const maxImpact = Math.max(1, ...reasons.map(r => Math.abs(r.impact || 0)))
+  const maxHelp = Math.max(1, ...helping.map(r => Math.abs(r.impact || 0)))
+  const explainerLabel = risk.explainer === 'shap' ? 'SHAP explanation' : 'ML explanation'
+
+  return (
+    <section className={`risk-hero-sheet tone-bar-${tone}`} aria-label="AI academic risk prediction">
+      <div className="risk-verdict">
+        <div className="risk-verdict-score">
+          <span className="risk-eyebrow">AI risk prediction</span>
+          <div className="risk-score-row">
+            <span className={`risk-verdict-num tone-${tone} tabular`}>{risk.risk_percent}%</span>
+            <Pill tone={RISK_TONE[risk.level] || 'neutral'}>{riskLevelLabel(risk.level, risk.fx)}</Pill>
+          </div>
+          {risk.predicted_gpa != null && (
+            <small className="muted tabular">Predicted GPA: <b>{Number(risk.predicted_gpa).toFixed(2)}</b> / 4.00</small>
+          )}
+        </div>
+        <div className="risk-verdict-body">
+          <p>{risk.summary}</p>
+          <small className="muted">
+            {explainerLabel}{risk.model_version ? ` · model ${risk.model_version}` : ''}
+          </small>
+        </div>
+      </div>
+
+      {(reasons.length > 0 || helping.length > 0) && (
+        <div className="risk-factors-grid" style={{ padding: '0 22px 18px' }}>
+          <div className="risk-factors-col">
+            <h3 className="factor-col-head factor-up">
+              <span className="status-dot" style={{ background: 'var(--danger)' }} />
+              Top risk reasons (SHAP){reasons.length ? ` (${reasons.length})` : ''}
+            </h3>
+            {reasons.length > 0 ? (
+              <ul className="mon-reasons">
+                {reasons.map(r => {
+                  const title = FACTOR_TITLES[r.feature] || r.label || 'Risk factor'
+                  const badge = r.impact === 0 && r.feature === 'max_absence_pct'
+                    ? 'FX rule'
+                    : `${r.impact > 0 ? '+' : ''}${Math.round(r.impact * 10) / 10}%`
+                  return (
+                    <li key={r.feature}>
+                      <span className="risk-factor-text">
+                        <strong className="risk-factor-name">{title}</strong>
+                        <span>{r.text}</span>
+                      </span>
+                      <span className="mon-reason-bar">
+                        <i style={{ width: `${Math.max(10, (Math.abs(r.impact || maxImpact) / maxImpact) * 100)}%` }} />
+                      </span>
+                      <b>{badge}</b>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="muted" style={{ fontSize: 13 }}>No major upward risk factors detected.</p>
+            )}
+          </div>
+
+          <div className="risk-factors-col">
+            <h3 className="factor-col-head factor-down">
+              <span className="status-dot" style={{ background: 'var(--success)' }} />
+              Keeping you safe{helping.length ? ` (${helping.length})` : ''}
+            </h3>
+            {helping.length > 0 ? (
+              <ul className="mon-reasons mon-helping">
+                {helping.map(r => {
+                  const title = FACTOR_TITLES[r.feature] || r.label || 'Protective factor'
+                  const cleanImpact = Math.abs(Math.round((r.impact || 0) * 10) / 10)
+                  return (
+                    <li key={r.feature}>
+                      <span className="risk-factor-text">
+                        <strong className="risk-factor-name">{title}</strong>
+                        <span>{r.text}</span>
+                      </span>
+                      <span className="mon-reason-bar">
+                        <i style={{ width: `${Math.max(10, (Math.abs(r.impact || 0) / maxHelp) * 100)}%` }} />
+                      </span>
+                      <b>−{cleanImpact}%</b>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="muted" style={{ fontSize: 13 }}>Keep grades and attendance strong to lower risk.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /* ─── Page ───────────────────────────────────────────────────────── */
 
 export function AcademicRiskPage({
@@ -369,6 +499,7 @@ export function AcademicRiskPage({
   const [tab, setTab] = useState(RISK_TABS.some(t => t.id === initialSection) ? initialSection : 'grades')
   const [now] = useState(() => Date.now())
   const goals = useGoals(api, token, version)
+  const mlOverview = useMlOverview(api, token, version)
 
   useEffect(() => {
     if (RISK_TABS.some(t => t.id === initialSection)) setTab(initialSection)
@@ -401,6 +532,8 @@ export function AcademicRiskPage({
 
   return (
     <div className="page page-fade ar-page">
+      <MlRiskSummary risk={mlOverview?.risk} />
+
       <div className="tab-bar ar-tabs" role="tablist" aria-label="Academic risk areas">
         {RISK_TABS.map(t => {
           const active = tab === t.id
@@ -432,6 +565,8 @@ export function AcademicRiskPage({
           <DeadlineTab model={deadlineModel} deadlines={deadlines} now={now} onSelectTab={onSelectTab} />
         )}
       </section>
+
+      <DifficultForecast api={api} token={token} />
 
       <footer className="ar-freshness">
         {freshness.map(line => (
@@ -488,7 +623,7 @@ export function DifficultForecast({ api, token }) {
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
             <XAxis type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tick={{ fontSize: 11, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
             <YAxis type="category" dataKey="name" width={180} tick={{ fontSize: 12, fill: 'var(--text-secondary)' }} interval={0} axisLine={false} tickLine={false} />
-            <ReferenceLine x={60} stroke="var(--danger)" strokeDasharray="4 4" label={{ value: 'Pass 60%', fontSize: 10.5, fill: 'var(--danger)', position: 'top' }} />
+            <ReferenceLine x={50} stroke="var(--danger)" strokeDasharray="4 4" label={{ value: 'Pass 50%', fontSize: 10.5, fill: 'var(--danger)', position: 'top' }} />
             <Tooltip
               formatter={(v, name, item) => (
                 name === 'Forecast final' && item.payload.low != null
@@ -502,7 +637,7 @@ export function DifficultForecast({ api, token }) {
             {forecastable > 0 && (
               <Bar dataKey="forecast" name="Forecast final" radius={[0, 4, 4, 0]} barSize={13} isAnimationActive={false}>
                 {data.map((d, i) => (
-                  <Cell key={i} fill={d.forecast != null && d.forecast < 60 ? 'var(--danger)' : 'var(--accent)'} />
+                  <Cell key={i} fill={d.forecast != null && d.forecast < 50 ? 'var(--danger)' : 'var(--accent)'} />
                 ))}
                 <LabelList dataKey="forecast" position="right" formatter={v => (v != null ? `${v}%` : '')} fill="var(--accent-text)" fontSize={11.5} />
               </Bar>

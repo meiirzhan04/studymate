@@ -8,6 +8,7 @@ export const NOTIF_FILTERS = [
   { id: 'grades', label: 'Grades' },
   { id: 'deadlines', label: 'Deadlines' },
   { id: 'goals', label: 'Goals' },
+  { id: 'support', label: 'Support' },
 ]
 
 const CATEGORY_BY_TYPE = {
@@ -17,6 +18,7 @@ const CATEGORY_BY_TYPE = {
   grade_posted: 'grades',
   missed_deadline: 'deadlines',
   goal: 'goals',
+  support_reply: 'support',
 }
 
 /** Inbox category of a notification type; anything else is 'other' (shown under All only). */
@@ -44,7 +46,7 @@ export function filterNotifications(items = [], { filter = 'all', query = '' } =
 
 /** Actual counts per filter, taken from the full list (not from the search result). */
 export function filterCounts(items = []) {
-  const counts = { all: items.length, unread: 0, risk: 0, attendance: 0, grades: 0, deadlines: 0, goals: 0 }
+  const counts = { all: items.length, unread: 0, risk: 0, attendance: 0, grades: 0, deadlines: 0, goals: 0, support: 0 }
   for (const n of items) {
     if (!n.read) counts.unread += 1
     const category = notifCategory(n.type)

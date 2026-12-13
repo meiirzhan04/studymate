@@ -46,12 +46,13 @@ function WhatIfRows({ rows, solveIndex, onSolve, onChange, onRemove }) {
               aria-label={`Solve for ${r.name || 'this component'}`}
             />
             <input className="input" value={r.name} maxLength={100} onChange={e => onChange(i, 'name', e.target.value)} aria-label="Component name" />
-            <input className="input tabular" type="number" min={0} max={100} value={r.weight} onChange={e => onChange(i, 'weight', e.target.value)} aria-label="Weight percent" />
+            <input className="input tabular" type="number" min={0} max={100} step="any" value={r.weight} onChange={e => onChange(i, 'weight', e.target.value)} aria-label="Weight percent" />
             <input
               className="input tabular"
               type="number"
               min={0}
               max={100}
+              step="any"
               value={solving ? '' : r.score}
               placeholder={solving ? '?' : '—'}
               disabled={solving}
@@ -264,6 +265,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
               type="number"
               min={0}
               max={100}
+              step="any"
               value={target}
               onChange={e => { setTarget(e.target.value); setResult(null) }}
             />

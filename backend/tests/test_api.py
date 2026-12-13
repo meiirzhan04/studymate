@@ -1473,3 +1473,39 @@ def test_api_docs_open_locally_and_hidden_in_production(monkeypatch):
 
     monkeypatch.setenv("ENABLE_API_DOCS", "1")
     assert client.get("/docs").status_code == 200
+
+
+def test_display_name_persists_across_me_profile_and_demo_sync():
+    session = client.post("/api/sdu/demo-connect", json={}).json()
+    headers = auth(session["access_token"])
+    original = client.get("/api/me", headers=headers).json()["name"]
+    try:
+        updated = client.put("/api/me/profile", json={"name": "Commission Tester 2"}, headers=headers)
+        assert updated.status_code == 200 and updated.json()["name"] == "Commission Tester 2"
+        assert client.get("/api/me", headers=headers).json()["name"] == "Commission Tester 2"
+        assert client.get("/api/sdu/profile", headers=headers).json()["fullname"] == "Commission Tester 2"
+        assert client.post("/api/sdu/sync", headers=headers).status_code == 200
+        assert client.get("/api/me", headers=headers).json()["name"] == "Commission Tester 2"
+        assert client.get("/api/sdu/profile", headers=headers).json()["fullname"] == "Commission Tester 2"
+    finally:
+        client.put("/api/me/profile", json={"name": original}, headers=headers)
+
+
+def test_demo_whatif_decimal_score_and_monitoring_forecast():
+    session = client.post("/api/sdu/demo-connect", json={}).json()
+    headers = auth(session["access_token"])
+    comps = [
+        {"name": "Quizzes", "weight": 0.2, "score": 90},
+        {"name": "MT", "weight": 0.3, "score": 86.7},
+        {"name": "FIN", "weight": 0.5, "score": None},
+    ]
+    ok = client.post("/api/student/grades/whatif", headers=headers,
+                     json={"course_code": "INF 381", "target_score": 90, "component_name": "FIN", "components": comps})
+    assert ok.status_code == 200 and ok.json()["needed_score"] == 92.0 and ok.json()["feasible"] is True
+    impossible = client.post("/api/student/grades/whatif", headers=headers,
+                             json={"course_code": "INF 381", "target_score": 95, "component_name": "FIN", "components": comps})
+    assert impossible.status_code == 200 and impossible.json()["needed_score"] == 102.0 and impossible.json()["feasible"] is False
+
+    fc = client.get("/api/monitoring/forecast", headers=headers)
+    assert fc.status_code == 200 and len(fc.json()["items"]) >= 4
+    assert fc.json()["items"][0]["course"] == "Data Analytics"
