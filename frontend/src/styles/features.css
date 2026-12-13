@@ -1233,15 +1233,6 @@ details[open] > summary > .academic-chevron { transform: rotate(180deg); }
 }
 .goal-next-steps { padding-inline-start: 18px; list-style: disc; color: var(--text-secondary); }
 .goal-next-steps li { margin: 5px 0; }
-.goal-tools > summary {
-  padding: 12px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 600;
-}
-.goal-tools-body { display: grid; gap: 10px; padding: 0 18px 16px; }
-.goal-tools-body .link-btn { justify-self: start; }
 .academic-goal-editor { width: 100%; max-width: 840px; padding: clamp(14px, 2vw, 24px); }
 .academic-goal-editor fieldset { display: grid; gap: 16px; min-width: 0; border: 0; }
 .academic-goal-editor fieldset > .goal-field { max-width: 320px; }

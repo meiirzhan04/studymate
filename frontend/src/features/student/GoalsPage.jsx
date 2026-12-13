@@ -237,43 +237,6 @@ function GoalTargetField({ id, label, value, range, reach, serverError, unit = '
   )
 }
 
-function AttendanceRecovery({ attendance }) {
-  const rows = (attendance.courses || []).filter(c => c.known)
-  if (!rows.length) return null
-  return (
-    <details className="disclosure-panel">
-      <summary>
-        <span>Attendance recovery calculator ({rows.length} {rows.length === 1 ? 'course' : 'courses'})</span>
-        <Icons.ChevronDown size={16} className="disclosure-chevron" />
-      </summary>
-      <div className="disclosure-body">
-        <ul className="goal-math-list" style={{ marginTop: 6 }}>
-          {rows.map(c => (
-            <li key={c.code || c.course}>
-              <span>
-                <b style={{ display: 'block', color: 'var(--text-primary)' }}>{c.course}</b>
-                <small className="muted">
-                  {fmtNum(c.current)}% now · max {fmtNum(c.maximum)}% · {c.remaining} of {c.hours} class hours left
-                  {c.limit_buffer >= 0 && c.remaining > 0 ? ` · ${c.limit_buffer} more absences before SDU limit` : ''}
-                </small>
-              </span>
-              <span className="goal-recovery-side">
-                {c.target != null && <GoalStatus status={c.status} />}
-                {c.target != null && c.status !== 'unachievable' && c.remaining > 0 && (
-                  <small className="muted">attend ≥ {c.must_attend} · can miss {c.affordable}</small>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="footnote" style={{ marginTop: 10 }}>
-          SDU counts absence against every scheduled hour, and excused hours are not absences. &ldquo;Can miss&rdquo; shows how many more hours keep the course at your target.
-        </p>
-      </div>
-    </details>
-  )
-}
-
 function GpaPlan({ plan, onApply }) {
   if (!plan || !plan.status) return null
   if (plan.status !== 'planned') return plan.status === 'unachievable' ? null : <p className="muted goal-hint">{plan.message}</p>
@@ -565,18 +528,6 @@ export function GoalsPage({ token, onOpenWhatIf, syncVersion }) {
               {recommendations.length > 0 && <ul className="goal-next-steps">{recommendations.map(r => <li key={r}>{r}</li>)}</ul>}
             </section>
           )}
-
-          <details className="sheet academic-disclosure goal-tools">
-            <summary><span>Planning tools</span><Icons.ChevronDown size={15} className="academic-chevron" /></summary>
-            <div className="goal-tools-body">
-              {gpa.pace && <p className="muted">{gpa.pace}</p>}
-              <GpaPlan plan={tracking.gpa_plan} onApply={applyPlan} />
-              <AttendanceRecovery attendance={attendance} />
-              <button type="button" className="link-btn" onClick={() => onOpenWhatIf(null)}>
-                <Icons.Sliders size={15} /> Open What-if Planner <Icons.ArrowRight size={14} />
-              </button>
-            </div>
-          </details>
         </>
       )}
     </div>
