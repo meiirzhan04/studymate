@@ -61,7 +61,7 @@ function ReportContent({ data, period, userName }) {
   const marks = data.new_marks.length ? data.new_marks : data.grade_updates
   const missed = deadlines.missed || []
   const upcoming = deadlines.upcoming || []
-  const deadlineDetails = period === 'month' ? [...missed, ...upcoming] : upcoming
+  const deadlineDetails = [...missed, ...upcoming]
   const onTrack = goals.items.filter(g => onPace.includes(g.status)).length
   const goalsToReview = goals.items.filter(g => ['behind', 'unachievable'].includes(g.status)).length
   const achievements = (goals.events || []).filter(e => /achieved/i.test(e.title))
@@ -100,14 +100,23 @@ function ReportContent({ data, period, userName }) {
           value={(showTermAttendance ? attendance.current : current.pct) == null
             ? '—'
             : `${fmtNum(showTermAttendance ? attendance.current : current.pct)}%`}
-          foot={showTermAttendance ? (
-            attendance.current == null ? 'No attendance recorded' :
-              <Change value={attendance.change} unit=" pp" context="since period start" />
-          ) : <Change value={attendance.period_change} unit=" pp" context="vs previous period" />}
+          foot={
+            <>
+              {showTermAttendance ? (
+                attendance.current == null ? 'No attendance recorded' :
+                  <Change value={attendance.change} unit=" pp" context="since period start" />
+              ) : <Change value={attendance.period_change} unit=" pp" context="vs previous period" />}
+              {!showTermAttendance && attendance.current != null && (
+                <small className="muted" style={{ display: 'block', marginTop: 4 }}>
+                  Semester overall: {fmtNum(attendance.current)}%
+                </small>
+              )}
+            </>
+          }
         />
         {goals.items.length > 0 && (
           <KpiCell label="Goals on track" value={onTrack} unit={`/ ${goals.items.length}`}
-            foot={goalsToReview ? `${plural(goalsToReview, 'target')} to review` : 'Includes achieved goals'} />
+            foot={goalsToReview ? `Semester & course targets · ${plural(goalsToReview, 'target')} to review` : 'Semester & course targets · all on track'} />
         )}
       </KpiBand>
 
@@ -166,7 +175,7 @@ function ReportContent({ data, period, userName }) {
           <Activity icon={Icons.Calendar} title="Deadlines"
             summary={deadlines.available ? [
               upcoming.length ? `${upcoming.length} due in the next 7 days` : 'None due in the next 7 days',
-              missed.length && period === 'month' ? `${missed.length} missed` : '',
+              missed.length ? `${missed.length} overdue` : '',
             ].filter(Boolean).join(' · ') : 'Deadline data unavailable'}>
             {deadlineDetails.map((d, i) => (
               <li key={`${d.id}-${i}`}>

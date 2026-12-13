@@ -111,22 +111,17 @@ export function OverviewPage({
       })),
     ...transcript
       .filter(c => isFailed(c) || (!isInProgress(c) && c.semester != null && c.semester === currentSemester && Number(c.grade_percent ?? c.grade) < LOW_GRADE_THRESHOLD))
-      .map(c => ({
-        tone: 'danger',
-        title: c.course_name,
-        text: isFailed(c)
-          ? `Not passed · grade ${c.letter_grade || '—'}`
-          : `Low grade · ${c.grade_percent ?? c.grade}% (below ${LOW_GRADE_THRESHOLD}%)`,
-        tab: 'grades',
-      })),
-    ...(riskSummary && riskSummary.risk_percent >= 50
-      ? [{
-          tone: 'warning',
-          title: `Elevated academic risk (${riskSummary.risk_percent}%)`,
-          text: conciseRiskReason(riskSummary.reasons?.[0]?.text) || `Predicted GPA ${riskSummary.predicted_gpa.toFixed(2)} — review prevention steps`,
-          tab: 'risk',
-        }]
-      : []),
+      .map(c => {
+        const semPrefix = c.semester != null && c.semester !== currentSemester ? `Semester ${c.semester} · ` : ''
+        return {
+          tone: 'danger',
+          title: c.course_name,
+          text: isFailed(c)
+            ? `${semPrefix}Not passed · grade ${c.letter_grade || '—'}`
+            : `Low grade · ${c.grade_percent ?? c.grade}% (below ${LOW_GRADE_THRESHOLD}%)`,
+          tab: 'grades',
+        }
+      }),
     ...recommendations
       .slice(0, 1)
       .map(r => ({ tone: 'accent', title: r.course, text: r.action, tab: 'insights' })),

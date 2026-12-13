@@ -72,11 +72,11 @@ def describe(name: str, value: float, increases_risk: bool) -> str:
     if name == "min_grade":
         return f"Your weakest course is at {v:.0f}%"
     if name == "grade_trend":
-        return f"Grades are {'falling' if v < 0 else 'rising'} by {abs(v):.1f} points per term"
+        return f"Average grade is {'falling' if v < 0 else 'rising'} by {abs(v):.1f} pts/term across recent semesters"
     if name == "missed_deadlines":
         return f"{n} missed deadline{'s' if n != 1 else ''}"
     if name == "low_grade_courses":
-        return f"{n} course{'s' if n != 1 else ''} below the 60% pass mark"
+        return f"{n} course{'s' if n != 1 else ''} below the 50% pass mark"
     return f"{LABELS.get(name, name)}: {v:.1f}"
 
 
@@ -101,7 +101,7 @@ def describe_helping(name: str, value: float) -> str:
     if name == "missed_deadlines":
         return "No missed deadlines" if n == 0 else f"Only {n} missed deadline{'s' if n != 1 else ''}"
     if name == "low_grade_courses":
-        return "No course below the 60% pass mark" if n == 0 else f"Only {n} course{'s' if n != 1 else ''} below the pass mark"
+        return "No course below the 50% pass mark" if n == 0 else f"Only {n} course{'s' if n != 1 else ''} below the 50% pass mark"
     return f"{LABELS.get(name, name)}: {v:.1f}"
 
 

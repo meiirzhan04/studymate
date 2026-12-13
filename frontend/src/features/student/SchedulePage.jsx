@@ -78,7 +78,7 @@ export function SchedulePage({ sduData, sduLoading, sduStatus, onConnect, onRetr
     : counts[6]
       ? [1, 2, 3, 4, 5, 6]
       : [1, 2, 3, 4, 5]
-  const dayTabDays = counts[7] ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5, 6]
+  const dayTabDays = counts[7] || today === 7 ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5, 6]
   const defaultDay = counts[today] ? today : (nextInfo?.course ? getDayOrder(nextInfo.course) : 1)
   const day = selectedDay ?? defaultDay
   const blocks = blocksByDay[day] || []
@@ -149,7 +149,7 @@ export function SchedulePage({ sduData, sduLoading, sduStatus, onConnect, onRetr
                             {s.is_online && <span className="tag">Online</span>}
                           </h3>
                           <p>
-                            {classLocation(s)} · {lessonType(s.lesson_type)}
+                            {!s.is_online || classLocation(s) !== 'Online' ? `${classLocation(s)} · ` : ''}{lessonType(s.lesson_type)}
                             {s._parts.length > 1 ? ` · ${s._parts.length} periods` : ''}
                             {s.teacher ? ` · ${teacherName(s.teacher)}` : ''}
                           </p>

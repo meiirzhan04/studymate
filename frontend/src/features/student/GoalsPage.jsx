@@ -28,7 +28,7 @@ export function GoalStatus({ status }) {
   return <Status tone={STATUS_TONE[status] || 'neutral'}>{STATUS_LABEL[status] || status}</Status>
 }
 
-function GoalMetric({ label, current, target, status, maximum, unit = '', decimals = 0, lead }) {
+function GoalMetric({ label, current, target, status, maximum, unit = '', decimals = 0, lead, note }) {
   const scale = value => Math.max(0, Math.min(100, value / maximum * 100))
   const format = value => value == null ? '—' : `${unit ? fmtNum(value, decimals) : Number(value).toFixed(decimals)}${unit}`
   return (
@@ -47,6 +47,7 @@ function GoalMetric({ label, current, target, status, maximum, unit = '', decima
           )}
           {target != null ? <GoalStatus status={status || 'insufficient_data'} /> :
             <span className="muted">{current == null ? 'Current result unavailable · no target' : 'No target set'}</span>}
+          {note && <small className="muted" style={{ display: 'block', marginTop: 4 }}>{note}</small>}
         </>
       }
     />
@@ -255,7 +256,7 @@ function GpaPlan({ plan, onApply }) {
         <ul className="goal-math-list">
           {plan.courses.map(c => (
             <li key={c.code}>
-              <span>{c.course}<small className="muted"> · {fmtNum(c.credits)} ECTS</small></span>
+              <span>{c.course}<small className="muted"> · {fmtNum(c.credits)} ECTS</small></span>{' '}
               <b>
                 {c.fixed ? `${c.letter} · final` : `${c.letter} · ${fmtNum(c.min_score)}%+`}
                 {c.required_average != null && c.required_average !== c.min_score && (
@@ -512,9 +513,11 @@ export function GoalsPage({ token, onOpenWhatIf, syncVersion }) {
           {err && <p role="alert" className="academic-notice tone-danger">{err}</p>}
           <KpiBand compact columns={2} label="Semester targets">
             <GoalMetric lead label="Cumulative GPA" current={gpa.current} target={gpa.target}
-              status={gpa.status} maximum={4} decimals={2} />
+              status={gpa.status} maximum={4} decimals={2}
+              note={gpa.projected != null && gpa.status === 'behind' ? `Projected ${Number(gpa.projected).toFixed(2)} at current form` : null} />
             <GoalMetric label="Attendance" current={attendance.current ?? attendance.official} target={attendance.target}
-              status={attendance.status} maximum={100} unit="%" decimals={1} />
+              status={attendance.status} maximum={100} unit="%" decimals={1}
+              note={attendance.projected != null && attendance.status === 'behind' ? `Projected ~${fmtNum(attendance.projected, 1)}% at current absence rate` : null} />
           </KpiBand>
 
           <CourseTargets courses={courses} onEdit={startEdit} />

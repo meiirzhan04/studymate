@@ -617,9 +617,11 @@ def recommendations(tracking: dict) -> list[str]:
         if c.get("affordable") == 0 and c.get("remaining"):
             tips.append(f"Attend every remaining class in {c['course']}: you cannot miss another hour and keep {_fmt(c['target'])}%.")
         elif c.get("status") == BEHIND:
-            tips.append(f"{c['course']}: you can miss at most {c['affordable']} more class hours; at your current rate you would miss more.")
+            unit = "hour" if c["affordable"] == 1 else "hours"
+            tips.append(f"{c['course']}: you can miss at most {c['affordable']} more class {unit}; at your current rate you would miss more.")
         if c.get("limit_buffer") is not None and 0 <= c["limit_buffer"] <= 2 and c.get("remaining"):
-            tips.append(f"{c['course']}: {c['limit_buffer']} more absent hours reach SDU's absence limit.")
+            verb = "hour reaches" if c["limit_buffer"] == 1 else "hours reach"
+            tips.append(f"{c['course']}: {c['limit_buffer']} more absent {verb} SDU's absence limit.")
     if att.get("status") == UNACHIEVABLE:
         tips.append(f"Lower your attendance target to {_fmt(att['suggested'])}% or less; higher is no longer reachable.")
 

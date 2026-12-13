@@ -196,6 +196,10 @@
   gap: 20px;
   min-width: 0;
 }
+.overview-rail > .rail-panel {
+  width: 100%;
+  box-sizing: border-box;
+}
 
 .attention-list {
   display: flex;

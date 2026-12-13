@@ -92,9 +92,9 @@ _SCHEDULE_ROWS = [
 # Total hours = 240, total confirmed absent = 28 -> max overall attendance = 88.3%.
 # Data Analytics has 12/45 = 26.7% absence (above 23% watch & 25% warn, below 30% FX limit).
 _ATTENDANCE_ROWS = [
-    ("INF 381", "Project Management", 45, 28, 2, 0, 1, 14, (0, 2, 4)),
-    ("INF 352", "Information Security", 45, 25, 4, 1, 2, 13, (1, 3, 4)),
-    ("INF 340", "Data Analytics", 45, 19, 12, 1, 2, 11, (0, 2, 4)),
+    ("INF 381", "Project Management", 45, 28, 2, 0, 1, 14, (0, 2)),
+    ("INF 352", "Information Security", 45, 25, 4, 1, 2, 13, (1, 3)),
+    ("INF 340", "Data Analytics", 45, 19, 12, 1, 2, 11, (0, 4)),
     ("CSS 342", "Mobile Application Development", 60, 34, 7, 1, 2, 16, (0, 1, 3, 4)),
     ("INF 395", "Enterprise Architecture", 45, 28, 3, 0, 1, 13, (1, 2, 3)),
 ]
@@ -175,12 +175,12 @@ def _build_sessions(
 
     sessions = [{"date": d.isoformat(), "status": st} for d, st in zip(past_dates, statuses)]
 
-    # Pending ("Unmarked") sessions: placed in the current week or most recent days <= today
+    # Pending ("Unmarked") sessions: placed in the current week or most recent course days <= today
     used = set(past_dates)
     cursor = today
     pend_dates: list[date] = []
     while len(pend_dates) < pending:
-        if cursor not in used and cursor.weekday() < 5:
+        if cursor not in used and cursor.weekday() in weekdays:
             pend_dates.append(cursor)
             used.add(cursor)
         cursor -= timedelta(days=1)
@@ -310,16 +310,18 @@ def grades() -> dict:
 
 
 def deadlines() -> dict:
-    """Demo Moodle deadlines, placed relative to now so the demo always has urgent, upcoming and overdue work."""
-    now = datetime.now(timezone.utc).timestamp()
+    """Demo Moodle deadlines anchored to stable day boundaries so times never drift on refresh."""
+    now_dt = datetime.now(timezone.utc)
+    tomorrow_noon = (now_dt + timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0)
+    base = tomorrow_noon.timestamp()
     day = 86400
     rows = [
-        ("demo-dl-1", "Lab 4: REST API endpoints", "Mobile Application Development", "assignment", now + 18 * 3600, False),
-        ("demo-dl-2", "Sprint 3 review report", "Project Management", "assignment", now + 3 * day, False),
-        ("demo-dl-3", "Midterm exam", "Information Security", "exam", now + 5 * day, None),
-        ("demo-dl-4", "Dashboard prototype", "Data Analytics", "assignment", now + 12 * day, False),
-        ("demo-dl-5", "Case study: TOGAF", "Enterprise Architecture", "assignment", now - 2 * day, False),
-        ("demo-dl-6", "Quiz 2", "Project Management", "quiz", now - 4 * day, True),
+        ("demo-dl-1", "Lab 4: REST API endpoints", "Mobile Application Development", "assignment", base, False),
+        ("demo-dl-2", "Sprint 3 review report", "Project Management", "assignment", base + 2 * day, False),
+        ("demo-dl-3", "Midterm exam", "Information Security", "exam", base + 4 * day, None),
+        ("demo-dl-4", "Dashboard prototype", "Data Analytics", "assignment", base + 11 * day, False),
+        ("demo-dl-5", "Case study: TOGAF", "Enterprise Architecture", "assignment", base - 3 * day, False),
+        ("demo-dl-6", "Quiz 2", "Project Management", "quiz", base - 5 * day, True),
     ]
     items = [
         {"id": i, "title": t, "course": c, "type": k, "due": int(due), "submitted": sub}
@@ -483,7 +485,7 @@ def demo_seed_notifications() -> list[tuple[str, str, str, str | None, int]]:
         (
             "low_grade",
             "Low Grade Warning",
-            "Data Analytics: 48.0% (F). This is below 60% — review the course material and priority study plan.",
+            "Data Analytics: 48.0% (F). This is below the 50% pass mark — review the course material and priority study plan.",
             "Data Analytics",
             0,
         ),

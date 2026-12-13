@@ -85,7 +85,7 @@ function PerformanceTab({ data, stats, ranked, average, token }) {
           lead
           label="Semester average"
           value={average != null ? `${average}%` : '—'}
-          foot={<span className="muted">Arithmetic mean of {ranked.length} graded {ranked.length === 1 ? 'course' : 'courses'}</span>}
+          foot={<span className="muted">Mean of {ranked.length} {ranked.length === 1 ? 'course' : 'courses'} with posted term grades</span>}
         />
         <KpiCell
           label="Semester GPA"

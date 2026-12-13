@@ -434,6 +434,7 @@
 /* ─── SDU Campus Architectural Hero ─────────────────────────── */
 .campus-hero {
   position: relative;
+  z-index: 20;
   border-radius: var(--radius-xl);
   min-height: 220px;
   display: flex;

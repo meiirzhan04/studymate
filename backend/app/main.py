@@ -842,6 +842,34 @@ async def sdu_availability():
     }
 
 
+def _clean_demo_notifications(student_id: str) -> None:
+    """Deduplicate repeated alert spam and align legacy threshold copy for the demo account."""
+    if not student_id:
+        return
+    with repo.connect() as db:
+        db.execute(
+            "UPDATE notifications SET detail = REPLACE(detail, 'below 60%', 'below the 50% pass mark') "
+            "WHERE student_id = ? AND type = 'low_grade' AND detail LIKE '%below 60%'",
+            (student_id,),
+        )
+        rows = db.execute(
+            "SELECT id, type, title, detail FROM notifications WHERE student_id = ? ORDER BY id DESC",
+            (student_id,),
+        ).fetchall()
+        seen: set[tuple[str, str, str]] = set()
+        drop_ids: list[int] = []
+        for r in rows:
+            key = (r["type"] or "", r["title"] or "", r["detail"] or "")
+            if key in seen:
+                drop_ids.append(r["id"])
+            else:
+                seen.add(key)
+        if drop_ids:
+            marks = ",".join("?" * len(drop_ids))
+            db.execute(f"DELETE FROM notifications WHERE id IN ({marks})", drop_ids)
+        db.commit()
+
+
 def _seed_demo_workspace(demo_user: User, demo_semester: Optional[str]) -> None:
     """Populate showcase data (goals, checklist, reports baseline, notifications) once for DEMO2026."""
     semester = demo_semester or "spring-2026"
@@ -887,6 +915,7 @@ def _seed_demo_workspace(demo_user: User, demo_semester: Optional[str]) -> None:
             db.commit()
 
     notify_goal_alerts(demo_user, tracking)
+    _clean_demo_notifications(demo_user.student_id)
 
 
 @app.post("/api/sdu/demo-connect")
@@ -1297,6 +1326,7 @@ async def sdu_sync(user: Annotated[User, Depends(current_user)], auto: bool = Qu
         repo.save_snapshot(user.id, "synced", {})
         refresh_goal_alerts(user)
         monitoring_after_sync(user, demo_attendance)
+        _clean_demo_notifications(user.student_id)
         return {"ok": True, "connected": True, "synced": True, "demo_mode": True, "updated_at": res.get("updated_at"),
                 "new_notifications": res.get("new_notifications", 0)}
 
@@ -2320,11 +2350,13 @@ def grades_whatif(user: Annotated[User, Depends(require_role("student"))], req: 
 @app.get("/api/student/grades/whatif/template")
 def grades_whatif_template(user: Annotated[User, Depends(require_role("student"))],
                            course_code: str = Query(min_length=1, max_length=20),
-                           course: Optional[str] = Query(None, max_length=200)):
+                           course: Optional[str] = Query(None, max_length=200),
+                           ignore_saved: bool = Query(False)):
     """Starting breakdown for the planner: the student's own > SDU grades page > stored grades > syllabus > default."""
-    saved = repo.get_whatif_template(user.id, syllabi.normalize_code(course_code))
-    if saved:
-        return {"source": "saved", "label": "Your saved breakdown", "components": saved}
+    if not ignore_saved:
+        saved = repo.get_whatif_template(user.id, syllabi.normalize_code(course_code))
+        if saved:
+            return {"source": "saved", "label": "Your saved breakdown", "components": saved}
     official = sdu_breakdown(user.id, course_code, course)
     if official:
         return {"source": "sdu", "label": "Your grades from SDU", "components": official}

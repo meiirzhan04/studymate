@@ -431,6 +431,7 @@ export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, u
                       const pinned = pins.includes(courseKey(c))
                       const inProg = isInProgress(c)
                       const failed = isFailed(c)
+                      const termInProgress = g.courses.some(isInProgress)
                       return (
                         <tr
                           key={`${courseKey(c)}-${idx}`}
@@ -460,6 +461,8 @@ export function GradesPage({ sduData, sduLoading, sduStatus, onConnect, token, u
                               <Status tone="accent">In progress</Status>
                             ) : failed ? (
                               <Status tone="danger">Not passed</Status>
+                            ) : termInProgress ? (
+                              <span className="muted" style={{ fontSize: 12.5 }}>In progress</span>
                             ) : (
                               <span className="muted" style={{ fontSize: 12.5 }}>Completed</span>
                             )}

@@ -184,7 +184,7 @@ def factual_triggers(repo, user_id: str, inputs: dict, alerts: list[dict], prefs
             if d.get("submitted") is True or not (now <= due <= horizon):
                 continue
             title = d.get("title") or d.get("name") or "a deadline"
-            out.append({"key": f"deadline:{d.get('id') or title}:{d['due_at']}", "severity": "high",
+            out.append({"key": f"deadline:{d.get('id') or title}:{due.date().isoformat()}", "severity": "high",
                         "title": f"Deadline soon: {title}",
                         "detail": f"Due {due.strftime('%d %b %H:%M')} UTC and not submitted yet."})
     return out
@@ -231,8 +231,10 @@ def send_risk_alert(user_id: str, student_id: str, name: str) -> dict:
         (sent_to if ok else errors).append(address if ok else f"{address}: {reason}")
     if sent_to:
         store.record_alert(repo, student_id, result["risk"], signature)
-        repo.add_notification(student_id, "risk_alert", "Academic warnings",
-                              "; ".join(t["title"] for t in triggers[:3]) + ". Open Academic Risk for details.", None)
+        detail = "; ".join(t["title"] for t in triggers[:3]) + ". Open Academic Risk for details."
+        existing = [n for n in repo.get_notifications(student_id) if n.get("type") == "risk_alert" and n.get("detail") == detail]
+        if not existing:
+            repo.add_notification(student_id, "risk_alert", "Academic warnings", detail, None)
     return {"sent": bool(sent_to), "to": [a for a in sent_to], "errors": errors, "risk_percent": result["risk_percent"],
             "warnings": [t["title"] for t in triggers],
             "reason": None if sent_to else (errors[0] if errors else "no e-mail address on file")}

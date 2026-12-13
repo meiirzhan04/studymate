@@ -300,8 +300,9 @@ function AttendanceTab({ model, rows, now, onSelectTab }) {
 
 function DeadlineTab({ model, deadlines, now, onSelectTab }) {
   const data = deadlines?.data
+  const overdue = data?.overdue || []
   // Items always win; the Moodle message only explains an empty list when Moodle is not connected
-  if (!model.items.length && data && data.moodle_connected === false) {
+  if (!model.items.length && !overdue.length && data && data.moodle_connected === false) {
     return (
       <EmptyState
         icon={<Icons.ListTodo size={20} />}
@@ -311,7 +312,7 @@ function DeadlineTab({ model, deadlines, now, onSelectTab }) {
       />
     )
   }
-  if (!model.items.length) {
+  if (!model.items.length && !overdue.length) {
     return (
       <EmptyState
         icon={<Icons.CheckCircle size={20} />}
@@ -321,27 +322,41 @@ function DeadlineTab({ model, deadlines, now, onSelectTab }) {
       />
     )
   }
-  const priority = deadlinePriority(model.dueAt, now)
+  const priority = model.items.length ? deadlinePriority(model.dueAt, now) : null
   return (
     <>
-      <div className="ar-deadline-head">
-        <span className="muted">Nearest deadline: <b className="tabular">{fmtDue(model.dueAt)}</b></span>
-        <Pill tone={priority.tone}>{priority.label}</Pill>
-      </div>
-      <ul className="ar-deadlines">
-        {model.items.map(d => (
-          <li key={d.id} className="ar-deadline">
-            <div className="ar-course">
-              <b>{d.title}</b>
-              {d.course && <small className="muted">{d.course}</small>}
-            </div>
-            <span className="ar-deadline-meta">
-              <span className="tabular">{remainingLabel(d.due_at, now)}</span>
-              <small className="muted">{d.state === 'not_submitted' ? 'Not submitted' : 'Submission status unknown'}</small>
-            </span>
-          </li>
-        ))}
-      </ul>
+      {overdue.length > 0 && (
+        <div className="alert-box alert-danger" role="status" style={{ marginBottom: 14 }}>
+          <Icons.AlertTriangle size={16} />
+          <span>
+            <b>{overdue.length} overdue {overdue.length === 1 ? 'assignment' : 'assignments'}:</b>{' '}
+            {overdue.map(d => d.title).join(', ')} (not submitted).
+          </span>
+          <button type="button" className="link-btn" onClick={() => onSelectTab?.('tasks')}>Review</button>
+        </div>
+      )}
+      {model.items.length > 0 && (
+        <>
+          <div className="ar-deadline-head">
+            <span className="muted">Nearest deadline: <b className="tabular">{fmtDue(model.dueAt)}</b></span>
+            <Pill tone={priority.tone}>{priority.label}</Pill>
+          </div>
+          <ul className="ar-deadlines">
+            {model.items.map(d => (
+              <li key={d.id} className="ar-deadline">
+                <div className="ar-course">
+                  <b>{d.title}</b>
+                  {d.course && <small className="muted">{d.course}</small>}
+                </div>
+                <span className="ar-deadline-meta">
+                  <span className="tabular">{remainingLabel(d.due_at, now)}</span>
+                  <small className="muted">{d.state === 'not_submitted' ? 'Not submitted' : 'Submission status unknown'}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <div className="ar-card-foot">
         <small className="muted">{model.later ? `${model.later} later ${model.later === 1 ? 'deadline is' : 'deadlines are'} listed in Tasks & Deadlines.` : ''}</small>
         <button type="button" className="link-btn" onClick={() => onSelectTab?.('tasks')}>
@@ -409,7 +424,7 @@ function MlRiskSummary({ risk }) {
         <div className="risk-verdict-body">
           <p>{risk.summary}</p>
           <small className="muted">
-            {explainerLabel}{risk.model_version ? ` · model ${risk.model_version}` : ''}
+            {explainerLabel}{risk.model_version ? ` · model ${risk.model_version}` : ''} · SHAP values show each factor&apos;s shift relative to the average student baseline (risk bounded 0–100%).
           </small>
         </div>
       </div>
@@ -609,7 +624,7 @@ export function DifficultForecast({ api, token }) {
         <div>
           <h2>Difficult subjects forecast</h2>
           <p className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-            Lowest current scores first · {forecastable} of {data.length} with syllabus breakdown forecast
+            Lowest current coursework scores first (includes in-progress courses) · {forecastable} of {data.length} with syllabus breakdown forecast
           </p>
         </div>
         <div className="mon-legend" style={{ marginTop: 0 }}>

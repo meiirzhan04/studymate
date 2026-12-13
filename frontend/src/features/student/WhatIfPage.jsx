@@ -183,6 +183,37 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
     }
   }
 
+  const resetToSdu = async () => {
+    if (!courseCode || !token) return
+    setLoadingComp(true); setResult(null); setErr('')
+    const courseName = courses.find(c => c.code === courseCode)?.course || ''
+    try {
+      const d = await api(`/api/student/grades/whatif/template?course_code=${encodeURIComponent(courseCode)}&course=${encodeURIComponent(courseName)}&ignore_saved=true`, token)
+      const list = (d.components || []).map(c => ({
+        name: c.name,
+        weight: Math.round(c.weight * 1000) / 10,
+        score: c.score ?? '',
+      }))
+      if (list.length >= 2) {
+        setRows(list)
+        setSolveIndex(firstUnscored(list))
+        setSource(d.source)
+        setSourceLabel(d.label)
+        await api('/api/student/grades/whatif/template', token, {
+          method: 'PUT',
+          body: JSON.stringify({
+            course_code: courseCode,
+            components: list.map(r => ({ name: r.name.trim(), weight: Number(r.weight) / 100, score: r.score === '' ? null : Number(r.score) })),
+          }),
+        })
+      }
+    } catch (e2) {
+      setErr(e2.message)
+    } finally {
+      setLoadingComp(false)
+    }
+  }
+
   const activeCourseObj = courses.find(c => c.code === courseCode)
   const solvingRow = rows[solveIndex]
 
@@ -230,9 +261,16 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
                 onRemove={removeRow}
               />
               <div className="whatif-meta">
-                <button type="button" className="btn-ghost btn-sm" onClick={addRow} disabled={rows.length >= MAX_WHATIF_ROWS}>
-                  + Add component
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn-ghost btn-sm" onClick={addRow} disabled={rows.length >= MAX_WHATIF_ROWS}>
+                    + Add component
+                  </button>
+                  {source === 'saved' && (
+                    <button type="button" className="link-btn" onClick={resetToSdu} disabled={loading || loadingComp}>
+                      Reset to SDU grades
+                    </button>
+                  )}
+                </div>
                 <span className={isFullWeight(weightTotal) && rowsValid ? 'tabular' : 'whatif-warn tabular'}>
                   {rowsValid
                     ? `Weights total ${weightTotal}%${isFullWeight(weightTotal) ? '' : ' — must equal 100%'}`
@@ -271,7 +309,7 @@ export function WhatIfPage({ token, transcript = [], initialCourse = null }) {
             />
           </label>
 
-          {solvingRow && (
+          {!loadingComp && solvingRow && (
             <p className="muted" style={{ fontSize: 12.5 }}>
               Solving for <strong style={{ color: 'var(--text-primary)' }}>{solvingRow.name || 'selected component'}</strong> ({solvingRow.weight || 0}% weight) to reach <strong className="tabular" style={{ color: 'var(--text-primary)' }}>{target || 0}%</strong>.
             </p>
